@@ -79,6 +79,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/email/resend",
                                 "/error"
                         ).permitAll()
+                        .requestMatchers("/ws/customers/**").hasRole("CUSTOMER")
+                        .requestMatchers("/ws/providers/**").hasRole("SERVICE_PROVIDER")
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, exception) ->

@@ -54,6 +54,8 @@ public class BookingRequestService {
     private com.jobhub.repository.market.MarketServiceOfferingRepository marketOfferings;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private AutoCancelRules autoCancel;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.NotificationService notifications;
 
     private void requireCardReady() {
         if(paymentGateway.isMock()) paymentGateway.requireEnabled();
@@ -800,6 +802,7 @@ public class BookingRequestService {
     private void event(BookingRequest r,Long userId,Long offerId,String type,Instant expiry) {
         var e=new BookingDispatchEvent();e.setUserId(userId);e.setRequestId(r.getRequestId());e.setOfferId(offerId);
         e.setEventType(type);e.setCreatedAt(Instant.now());e.setNextDeliveryAt(Instant.now());e.setExpiresAt(expiry);events.save(e);
+        if(notifications!=null) notifications.record(e,r.getUserId(),r.getJobId());
     }
     private BookingRequest locked(Long id) {return requests.lockById(id).orElseThrow(() -> new ResourceNotFoundException("Booking request not found"));}
     private BookingRequest owned(Long userId,Long id) {var r=locked(id);if(!userId.equals(r.getUserId()))throw new ResourceNotFoundException("Booking request not found");return r;}

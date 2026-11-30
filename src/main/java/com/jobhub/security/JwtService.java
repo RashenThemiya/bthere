@@ -49,13 +49,20 @@ public class JwtService {
     }
 
     public Long extractUserId(String token) {
-        Claims claims = Jwts.parser()
+        return Long.valueOf(claims(token).getSubject());
+    }
+
+    /** Expiry of a valid token; used to close long-lived WebSocket connections when their token runs out. */
+    public Instant extractExpiry(String token) {
+        return claims(token).getExpiration().toInstant();
+    }
+
+    private Claims claims(String token) {
+        return Jwts.parser()
                 .verifyWith(key)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
-
-        return Long.valueOf(claims.getSubject());
     }
 
     public long getAccessTokenSeconds() {

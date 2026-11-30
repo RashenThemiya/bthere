@@ -23,6 +23,9 @@ import java.util.List;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
+    private static final String WEBSOCKET_PATH_PREFIX = "/ws/";
+    /** Request attribute (Instant) set on authenticated WebSocket handshakes: when the access token expires. */
+    public static final String TOKEN_EXPIRES_AT_ATTRIBUTE = "jobhub.tokenExpiresAt";
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
@@ -34,15 +37,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        String authorization = request.getHeader("Authorization");
+        String token = token(request);
 
-        if (authorization == null || !authorization.startsWith(BEARER_PREFIX)) {
+        if (token == null) {
             filterChain.doFilter(request, response);
             return;
         }
 
         try {
-            Long userId = jwtService.extractUserId(authorization.substring(BEARER_PREFIX.length()));
+            Long userId = jwtService.extractUserId(token);
+            if (isWebSocket(request)) {
+                request.setAttribute(TOKEN_EXPIRES_AT_ATTRIBUTE, jwtService.extractExpiry(token));
+            }
             User user = userRepository.findById(userId).orElse(null);
 
             if (user != null && "ACTIVE".equals(user.getStatus())) {
@@ -68,5 +74,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * The Authorization header, or for WebSocket handshakes only, an {@code access_token} query parameter
+     * (browser WebSocket clients cannot set headers).
+     */
+    private static String token(HttpServletRequest request) {
+        String authorization = request.getHeader("Authorization");
+        if (authorization != null && authorization.startsWith(BEARER_PREFIX)) {
+            return authorization.substring(BEARER_PREFIX.length());
+        }
+        if (isWebSocket(request)) {
+            String query = request.getParameter("access_token");
+            if (query != null && !query.isBlank()) return query;
+        }
+        return null;
+    }
+
+    private static boolean isWebSocket(HttpServletRequest request) {
+        return request.getRequestURI() != null && request.getRequestURI().startsWith(WEBSOCKET_PATH_PREFIX);
     }
 }

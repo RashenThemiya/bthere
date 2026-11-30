@@ -13,6 +13,22 @@ services:
     networks:
       - distribution-system
 
+  # Only needed when running more than one jobhub server (NOTIFICATIONS_WS_BROADCAST=redis).
+  # Start with: docker compose --profile scale up -d
+  # Pub/sub only: nothing is stored, so persistence is off. Not published to the host; reachable as "redis".
+  redis:
+    image: redis:7-alpine
+    container_name: jobhub-redis
+    restart: unless-stopped
+    profiles: ["scale"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command: ["sh", "-c", "exec redis-server --save '' --appendonly no $${REDIS_PASSWORD:+--requirepass \"$$REDIS_PASSWORD\"}"]
+    networks:
+      distribution-system:
+        aliases:
+          - redis
+
 networks:
   distribution-system:
     external: true

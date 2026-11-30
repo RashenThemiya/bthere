@@ -57,6 +57,9 @@ public class LiveTrackingService {
     private final ProviderSearchFields searchFields;
     private final MapMarkerResolver markers;
     private final ObjectMapper mapper;
+    // Field-injected so existing constructors and tests stay unchanged.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.jobhub.service.engagement.NotificationService notifications;
 
     // ---------- admin settings ----------
 
@@ -348,6 +351,7 @@ public class LiveTrackingService {
             event.setUserId(r.getUserId()); event.setRequestId(r.getRequestId()); event.setEventType(type);
             event.setCreatedAt(Instant.now()); event.setNextDeliveryAt(Instant.now());
             events.save(event);
+            if (notifications != null) notifications.record(event, r.getUserId(), job.getJobId());
         });
     }
 

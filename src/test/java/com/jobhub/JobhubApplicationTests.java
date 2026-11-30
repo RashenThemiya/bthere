@@ -61,6 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class JobhubApplicationTests {
+    @MockitoBean private com.jobhub.repository.engagement.NotificationRepository notifications;
     @MockitoBean private com.jobhub.repository.market.MarketBannerRepository marketBanners;
     @MockitoBean private com.jobhub.repository.job.BookingRequestRepository bookingRequests;
     @MockitoBean private com.jobhub.repository.job.BookingOfferRepository bookingOffers;
@@ -446,6 +447,40 @@ class JobhubApplicationTests {
 
     @Test
     void contextLoads() {
+    }
+
+    @Autowired private com.jobhub.security.JwtService jwtService;
+
+    private String tokenFor(long userId, String role) {
+        var user = new com.jobhub.entity.auth.User();
+        user.setUserId(userId); user.setUsername("ws" + userId); user.setStatus("ACTIVE");
+        org.mockito.Mockito.when(userRepository.findById(userId)).thenReturn(java.util.Optional.of(user));
+        org.mockito.Mockito.when(userRoleRepository.findActiveRoleNamesByUserId(userId)).thenReturn(java.util.List.of(role));
+        return jwtService.createAccessToken(user, java.util.List.of(role));
+    }
+
+    /** MockMvc cannot upgrade, so a handshake that passes security ends in 400 (no Upgrade header), not 401/403. */
+    @Test
+    void notificationSocketsRequireTokenAndMatchingRole() throws Exception {
+        String customer = tokenFor(9101L, "CUSTOMER"), provider = tokenFor(9102L, "SERVICE_PROVIDER");
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/ws/customers/me/notifications"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/ws/providers/me/notifications")
+                        .header("Authorization", "Bearer " + customer))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/ws/customers/me/notifications")
+                        .header("Authorization", "Bearer " + provider))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/ws/customers/me/notifications")
+                        .header("Authorization", "Bearer " + customer))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/ws/providers/me/notifications")
+                        .param("access_token", provider))
+                .andExpect(status().isBadRequest());
+        // The query-parameter token is accepted on /ws/ only, never on the REST API.
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/customers/me/notifications/unread-count")
+                        .param("access_token", customer))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
