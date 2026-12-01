@@ -1,0 +1,296 @@
+# Payout bank accounts API
+
+Lets customers and providers register one **real** payout bank account. A finance admin verifies it before it can
+be used for withdrawals. The full account number is never returned to the app and never written to logs or the
+audit log.
+
+**Status:** implemented and tested locally. **Not deployed.** Real payouts are still not live: the payment gateway is
+`DISABLED` in production, so withdrawals return 503 and `usableForWithdrawals` is `false` even for a verified account.
+
+## 1. Flow
+
+1. `GET /api/v1/me/bank-account-form?marketId=1`: form rules and the selectable banks.
+2. `GET /api/v1/me/banks/{bankId}/branches?q=colombo`: branch dropdown.
+3. `POST /api/v1/me/payment-methods/bank-accounts`: submit. The response is `201` with status `PENDING_VERIFICATION`.
+4. A finance admin reviews and verifies or rejects it (§6). There is no automatic verification.
+5. The app refreshes `GET /api/v1/me/payment-methods` (or `GET /payment-methods/{methodId}`) and shows the status.
+   - `VERIFIED`: ready. Use it for withdrawals when `usableForWithdrawals` is `true`.
+   - `REJECTED`: show `bankAccount.rejectionReason`. Submitting again replaces it in place with the same `methodId`,
+     and it goes back to `PENDING_VERIFICATION`.
+
+Never show an account as verified just because it was submitted. Only `status = VERIFIED` means verified.
+
+Rules:
+
+- **One real bank account per user.** To change a pending or verified account, delete it, then add the new one.
+- Customers and providers use the same endpoints. Ownership comes from the token. A `methodId` that isn't yours is
+  `404`.
+- `POST /payment-methods/setup?type=BANK_ACCOUNT` is unchanged. It still creates the synthetic "TEST BANK •••• 0001"
+  method for the mock gateway only. Do not use it for the real form.
+
+## 2. Form: `GET /api/v1/me/bank-account-form?marketId=1`
+
+Roles: `CUSTOMER`, `SERVICE_PROVIDER`.
+
+```json
+{
+  "marketId": 1,
+  "countryCode": "LK",
+  "currencyCode": "LKR",
+  "fields": [
+    { "field": "accountHolderName", "required": true, "minLength": 2, "maxLength": 100,
+      "pattern": "^[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*$",
+      "note": "Name exactly as on the bank account. Letters, spaces, . ' - only" },
+    { "field": "bankId", "required": true, "minLength": null, "maxLength": null, "pattern": null,
+      "note": "One of banks[].bankId" },
+    { "field": "branchId", "required": false, "minLength": null, "maxLength": null, "pattern": null,
+      "note": "Required when the selected bank has branchRequired = true; from GET /banks/{bankId}/branches" },
+    { "field": "accountNumber", "required": true, "minLength": null, "maxLength": null, "pattern": "^[0-9 -]+$",
+      "note": "Digits only after removing spaces and '-'; length per bank (banks[].accountNumberMinLength..MaxLength)" }
+  ],
+  "banks": [
+    { "bankId": 3, "code": "7056", "name": "Commercial Bank of Ceylon", "branchRequired": true,
+      "accountNumberMinLength": 10, "accountNumberMaxLength": 10 },
+    { "bankId": 7, "code": "7278", "name": "Sampath Bank", "branchRequired": true,
+      "accountNumberMinLength": 12, "accountNumberMaxLength": 12 }
+  ]
+}
+```
+
+- `banks` holds only `ACTIVE` banks of the market's country. A bank that requires a branch but has no branches
+  loaded is left out, because the form couldn't be completed.
+- Validation rules per market:
+  - `accountHolderName`: spaces are trimmed and collapsed; 2–100 characters; letters (any script), spaces, `.`,
+    `'` and `-`.
+  - `accountNumber`: spaces and `-` are removed; digits only; length between the bank's min and max.
+  - `branchId`: required when `branchRequired` is `true`. It must be an `ACTIVE` branch of the selected bank.
+  - The market must be `ACTIVE`, and its currency must be supported by wallets (currently LKR only).
+- `404 MARKET_NOT_FOUND`: unknown or inactive market. `400 BANK_ACCOUNT_INVALID` (`errors.marketId`): the market's
+  currency isn't supported yet.
+
+## 3. Branches: `GET /api/v1/me/banks/{bankId}/branches?q=colombo`
+
+Returns the `ACTIVE` branches of an `ACTIVE` bank, sorted by name. `q` is optional (max 100 characters). It matches
+the name or city (contains) or the branch code (starts with), ignoring case.
+
+```json
+[
+  { "branchId": 40, "code": "012", "name": "Kollupitiya", "city": "Colombo 03" },
+  { "branchId": 41, "code": "024", "name": "Wellawatte", "city": "Colombo 06" }
+]
+```
+
+A bank that is unknown or not `ACTIVE` returns `404`, code `BANK_NOT_SUPPORTED`.
+
+## 4. Register: `POST /api/v1/me/payment-methods/bank-accounts`
+
+```http
+POST /api/v1/me/payment-methods/bank-accounts
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{
+  "marketId": 1,
+  "accountHolderName": "Madu Perera",
+  "bankId": 3,
+  "branchId": 40,
+  "accountNumber": "8001 234 567"
+}
+```
+
+`201 Created`:
+
+```json
+{
+  "methodId": 90,
+  "type": "BANK_ACCOUNT",
+  "displayLabel": "Commercial Bank of Ceylon •••• 4567",
+  "brand": null,
+  "status": "PENDING_VERIFICATION",
+  "usableForWithdrawals": false,
+  "bankAccount": {
+    "bankId": 3,
+    "bankCode": "7056",
+    "bankName": "Commercial Bank of Ceylon",
+    "branchId": 40,
+    "branchCode": "012",
+    "branchName": "Kollupitiya",
+    "accountHolderName": "Madu Perera",
+    "maskedAccountNumber": "•••• 4567",
+    "currencyCode": "LKR",
+    "marketId": 1,
+    "verificationStatus": "PENDING_VERIFICATION",
+    "rejectionReason": null,
+    "submittedAt": "2026-12-02T04:15:00Z",
+    "reviewedAt": null
+  }
+}
+```
+
+## 5. List, read and delete
+
+`GET /api/v1/me/payment-methods` returns gateway (mock) methods first, then the real bank account. Every item has the
+same shape. `bankAccount` is `null` for mock card and mock bank methods.
+
+```json
+[
+  { "methodId": 12, "type": "CARD", "displayLabel": "TEST CARD •••• 4242", "brand": "VISA",
+    "status": "VERIFIED_MOCK", "usableForWithdrawals": false, "bankAccount": null },
+  { "methodId": 90, "type": "BANK_ACCOUNT", "displayLabel": "Commercial Bank of Ceylon •••• 4567", "brand": null,
+    "status": "VERIFIED", "usableForWithdrawals": true,
+    "bankAccount": { "bankId": 3, "bankCode": "7056", "bankName": "Commercial Bank of Ceylon", "branchId": 40,
+      "branchCode": "012", "branchName": "Kollupitiya", "accountHolderName": "Madu Perera",
+      "maskedAccountNumber": "•••• 4567", "currencyCode": "LKR", "marketId": 1, "verificationStatus": "VERIFIED",
+      "rejectionReason": null, "submittedAt": "2026-12-02T04:15:00Z", "reviewedAt": "2026-12-02T06:40:12Z" } }
+]
+```
+
+A rejected account (excerpt):
+
+```json
+{ "methodId": 90, "status": "REJECTED", "usableForWithdrawals": false,
+  "bankAccount": { "verificationStatus": "REJECTED", "rejectionReason": "Name does not match the bank book",
+                   "maskedAccountNumber": "•••• 4567" } }
+```
+
+- `GET /api/v1/me/payment-methods/{methodId}` returns one item in the same shape.
+- `DELETE /api/v1/me/payment-methods/{methodId}` returns `204` and works for real bank accounts, with the same
+  ownership rule. It fails with `409 PAYMENT_METHOD_IN_USE` while a withdrawal to the account is pending.
+- `usableForWithdrawals` is `true` only when `status = VERIFIED` and withdrawals are enabled on the server.
+- Withdrawals (`POST /me/wallets/LKR/withdrawals` with `methodId`) accept the real account only when it is `VERIFIED`
+  and its currency matches.
+
+## 6. Finance review (admin)
+
+Roles: `SUPER_ADMIN`, `FINANCE_ADMIN`. All actions are audited.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/admin/bank-accounts?status=PENDING_VERIFICATION&page=0&size=20` | Queue, oldest first. `status`: `PENDING_VERIFICATION` (default), `VERIFIED` or `REJECTED`. Masked. |
+| GET | `/api/v1/admin/bank-accounts/{methodId}` | Adds the full `accountNumber` and `otherRegistrations` (other methods with the same bank and number, any user, any status). Every read is audited (`BANK_ACCOUNT_VIEWED`). |
+| POST | `/api/v1/admin/bank-accounts/{methodId}/verify` | `PENDING_VERIFICATION` to `VERIFIED` |
+| POST | `/api/v1/admin/bank-accounts/{methodId}/reject` | Body `{"reason": "Name does not match the bank book"}` (3–500 characters). Works from `PENDING_VERIFICATION` or `VERIFIED`. The user sees the reason. |
+
+Admin detail example:
+
+```json
+{
+  "methodId": 90,
+  "userId": 25,
+  "status": "PENDING_VERIFICATION",
+  "bankAccount": { "bankCode": "7056", "bankName": "Commercial Bank of Ceylon", "branchCode": "012",
+                   "branchName": "Kollupitiya", "accountHolderName": "Madu Perera",
+                   "maskedAccountNumber": "•••• 4567", "verificationStatus": "PENDING_VERIFICATION" },
+  "accountNumber": "8001234567",
+  "otherRegistrations": []
+}
+```
+
+How to verify: compare the holder name, bank, branch and number with a document the user provides through support,
+such as a bank-book page or statement, and check the user's profile. Reject with a clear reason the user can act on.
+No automatic test deposit exists yet, because there is no payout provider.
+
+## 7. Bank and branch catalog (admin)
+
+| Method | Path | Body |
+|---|---|---|
+| GET | `/api/v1/admin/banks?countryCode=LK` | All banks, including `DISABLED`, with `activeBranches` |
+| POST | `/api/v1/admin/banks` | `{"countryCode":"LK","code":"7056","name":"Commercial Bank of Ceylon","status":"ACTIVE","branchRequired":true,"accountNumberMinLength":10,"accountNumberMaxLength":10,"displayOrder":30}`. `status` defaults to `DISABLED`; lengths default to 6–20 (allowed range 4–34). |
+| PUT | `/api/v1/admin/banks/{bankId}` | Same fields; only those sent are changed. `countryCode` and `code` cannot change. |
+| GET | `/api/v1/admin/banks/{bankId}/branches` | All branches |
+| POST | `/api/v1/admin/banks/{bankId}/branches` | `{"code":"012","name":"Kollupitiya","city":"Colombo 03"}`. Starts `ACTIVE`. |
+| PUT | `/api/v1/admin/banks/{bankId}/branches/{branchId}` | `name`, `city`, `status`. `code` cannot change. |
+| POST | `/api/v1/admin/banks/{bankId}/branches/import` | `Content-Type: text/csv`, rows `code,name[,city]`, optional header |
+
+CSV import:
+
+```csv
+code,name,city
+012,Kollupitiya,Colombo 03
+024,"Wellawatte, Galle Road",Colombo 06
+```
+
+- The import adds and updates branches by `code` and re-activates them. Branches that aren't in the file are left
+  as they are.
+- Any bad row rejects the whole file with `400 BRANCH_IMPORT_INVALID`, and `errors` names each bad line, e.g.
+  `{"line 3": "Duplicate code 012 in this file"}`.
+- At most 5000 rows per file.
+- Result: `{"created": 140, "updated": 3, "unchanged": 0}`.
+
+**Seeded data:** on first start, 20 Sri Lankan banks (CBSL/LankaClear codes such as `7010` Bank of Ceylon and
+`7056` Commercial Bank) are created as `DISABLED`, with no branches. Users see no banks until finance completes these
+steps for each bank:
+
+1. Confirm the code and name against the current LankaClear list.
+2. Import its branches.
+3. Set the account-number lengths.
+4. Set `status` to `ACTIVE`.
+
+To turn the seed off, set `app.bootstrap.lk-banks.enabled=false`.
+
+## 8. Errors
+
+All errors are ProblemDetail JSON. Field errors add an `errors` map; the submitted account number is never echoed.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Invalid request value",
+  "status": 400,
+  "detail": "Check the highlighted bank account fields",
+  "instance": "/api/v1/me/payment-methods/bank-accounts",
+  "code": "BANK_ACCOUNT_INVALID",
+  "errors": {
+    "branchId": "Select a branch",
+    "accountNumber": "Account number must be 10-10 digits for Commercial Bank of Ceylon"
+  }
+}
+```
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `BANK_ACCOUNT_INVALID` | Missing or invalid `marketId`, `accountHolderName`, `branchId` or `accountNumber`; see `errors` |
+| 400 | `BANK_NOT_SUPPORTED` | `bankId` is unknown, `DISABLED` or from another country (`errors.bankId`) |
+| 404 | `BANK_NOT_SUPPORTED` | Branch list for a bank that is unknown or not `ACTIVE` |
+| 404 | `MARKET_NOT_FOUND` | Form for an unknown or inactive market |
+| 409 | `BANK_ACCOUNT_ALREADY_EXISTS` | You already have a pending or verified account. Delete it first |
+| 409 | `BANK_ACCOUNT_DUPLICATE` | The same bank and account number is pending or verified for another user. The message says to contact support and reveals nothing else |
+| 404 | `PAYMENT_METHOD_NOT_FOUND` | `GET`/`DELETE` of a method that isn't yours or doesn't exist |
+| 409 | `PAYMENT_METHOD_IN_USE` | Delete (or admin reject) while a withdrawal to it is pending |
+| 409 | `BANK_ACCOUNT_NOT_VERIFIED` | Withdrawal to a pending or rejected account |
+| 409 | `BANK_ACCOUNT_CURRENCY_MISMATCH` | Withdrawal currency differs from the account's currency |
+| 409 | — | `Inactive account` (user not `ACTIVE`) |
+| 503 | — | Withdrawal while the payment gateway is disabled |
+
+Verification failure is not an HTTP error. The account becomes `REJECTED` with `rejectionReason`.
+
+Admin-only errors:
+
+| Status | `code` | When |
+|---|---|---|
+| 409 | `BANK_ACCOUNT_NOT_PENDING` | Verify when not pending; reject when already rejected |
+| 409 | `BANK_ACCOUNT_DUPLICATE` | Verify while the same account is already verified for another user |
+| 400 | `BANK_ACCOUNT_INVALID` | Reject reason not 3–500 characters (`errors.reason`) |
+| 404 | `BANK_ACCOUNT_NOT_FOUND` | Unknown method, or not a real bank account |
+| 400 | `BANK_CATALOG_INVALID` | Bad bank or branch fields (`errors`) |
+| 409 | `BANK_CODE_EXISTS` / `BRANCH_CODE_EXISTS` | Duplicate bank code in a country, or branch code in a bank |
+| 400 | `BRANCH_IMPORT_INVALID` | CSV rows invalid; nothing imported |
+
+## 9. Data protection
+
+- The account number is stored AES-256-GCM encrypted, bound to the owning user id. Only the last 4 digits are kept
+  in plain text, for display.
+- Duplicates are found with a keyed HMAC fingerprint of country, bank code and number, never by decrypting.
+- Key: `BANK_ACCOUNT_ENCRYPTION_KEY` (32-byte base64). When it isn't set, the key is derived from
+  `BOOKING_VERIFICATION_KEY`. Set it once before the first registration. Changing it later makes stored numbers
+  unreadable.
+- Audit entries record the bank code, branch and last 4 digits only. The admin detail read is the only place the
+  full number leaves the server.
+
+## 10. Card linking (not in this change)
+
+Real card linking needs a gateway-hosted, tokenized flow (for PayHere, its tokenization or pre-approval API with our
+merchant credentials). The app must never send a PAN or CVV to our API. `POST /payment-methods/setup?type=CARD` stays
+mock-only. That is separate work, which starts once the merchant account and gateway credentials are available.

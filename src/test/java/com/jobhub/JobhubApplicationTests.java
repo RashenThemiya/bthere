@@ -61,6 +61,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class JobhubApplicationTests {
+    @MockitoBean private com.jobhub.repository.finance.BankRepository banks;
+    @MockitoBean private com.jobhub.repository.finance.BankBranchRepository bankBranches;
+    @MockitoBean private com.jobhub.repository.finance.BankAccountDetailRepository bankAccountDetails;
     @MockitoBean private com.jobhub.repository.engagement.NotificationRepository notifications;
     @MockitoBean private com.jobhub.repository.market.MarketBannerRepository marketBanners;
     @MockitoBean private com.jobhub.repository.job.BookingRequestRepository bookingRequests;
@@ -273,6 +276,30 @@ class JobhubApplicationTests {
                     .isInstanceOf(com.jobhub.exception.PaymentUnavailableException.class);
         } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
     }
+    @Autowired private com.jobhub.controller.admin.AdminBankAccountController adminBankAccountController;
+    @Test
+    void bankAccountReviewAndCatalogAreFinanceOnly() {
+        for (String role : java.util.List.of("ROLE_CUSTOMER", "ROLE_SERVICE_PROVIDER", "ROLE_VERIFICATION_ADMIN")) {
+            var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                    "user", "unused", java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(role)));
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+            try {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> adminBankAccountController.detail(null, 1L))
+                        .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> adminBankAccountController.verify(null, 1L))
+                        .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> adminBankAccountController.importBranches(null, 1L, "012,A"))
+                        .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+        }
+        var finance = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "finance", "unused", java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_FINANCE_ADMIN")));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(finance);
+        try {
+            org.assertj.core.api.Assertions.assertThat(adminBankAccountController.banks("LK")).isEmpty();
+        } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+    }
+
     @MockitoBean
     private jakarta.persistence.EntityManager approvalEntityManager;
 

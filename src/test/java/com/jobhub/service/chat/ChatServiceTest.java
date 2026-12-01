@@ -73,6 +73,10 @@ class ChatServiceTest {
     @Mock BookingRequestRepository requests;
     @Mock BookingDispatchEventRepository events;
     @Mock AuditService audit;
+    @Mock com.jobhub.repository.provider.ServiceOptionRepository options;
+    @Mock com.jobhub.repository.provider.ServiceProviderTypeRepository serviceTypes;
+    @Mock com.jobhub.repository.market.MarketRepository markets;
+    @Mock com.jobhub.repository.job.JobCustomFieldAnswerRepository answers;
     @Spy ChatCipher cipher = new ChatCipher("", Base64.getEncoder().encodeToString(new byte[32]));
     @Spy ProfilePhotoUrls photoUrls = new ProfilePhotoUrls("jobhube", "eu-north-1", "", "https://api.test");
     @InjectMocks ChatService service;
@@ -502,6 +506,79 @@ class ChatServiceTest {
         verify(storage).delete("chat/40/30.png");
         verify(attachments).delete(ok);
         verify(attachments).delete(stuck);
+    }
+
+    @Test
+    void providerInboxCarriesBookingContextFromBatchedQueries() {
+        job.setServiceProviderTypeId(3L); job.setServiceOptionId(13L); job.setMarketId(1L);
+        job.setDeliveryMode("PROVIDER_TO_CUSTOMER");
+        job.setStartDatetime(LocalDateTime.of(2026, 12, 2, 9, 0));
+        job.setMeetingPointName("Home"); job.setAddressLine1("12 Galle Road"); job.setCity(" Colombo 03 ");
+        var online = new Job();
+        online.setJobId(41L); online.setCustomerId(CUSTOMER_ID); online.setAssignedServiceProviderId(PROVIDER_ID);
+        online.setJobStatus("CONFIRMED"); online.setUpdatedAt(LocalDateTime.now().minusHours(1));
+        online.setServiceProviderTypeId(3L); online.setServiceOptionId(99L); online.setMarketId(1L);
+        online.setDeliveryMode("ONLINE"); online.setCity("Kandy");
+        when(jobs.findChatJobsForProvider(eq(PROVIDER_ID), any(), any(), any())).thenReturn(List.of(job, online));
+
+        var option = new com.jobhub.entity.provider.ServiceOption(); option.setOptionId(13L); option.setName("Hospital Care");
+        when(options.findAllById(List.of(13L, 99L))).thenReturn(List.of(option));
+        var type = new com.jobhub.entity.provider.ServiceProviderType(); type.setServiceProviderTypeId(3L); type.setName("Caregiver");
+        when(serviceTypes.findAllById(List.of(3L))).thenReturn(List.of(type));
+        var market = new com.jobhub.entity.market.Market(); market.setMarketId(1L); market.setTimezone("Asia/Colombo");
+        when(markets.findAllById(List.of(1L))).thenReturn(List.of(market));
+        var hospital = new com.jobhub.entity.job.JobCustomFieldAnswer();
+        hospital.setJobId(JOB); hospital.setFieldCode("CG_HOSPITAL_NAME"); hospital.setValueJson("\"Colombo General Hospital\"");
+        when(answers.findAllByJobIdInAndFieldCode(List.of(JOB, 41L), "CG_HOSPITAL_NAME")).thenReturn(List.of(hospital));
+
+        var inbox = service.providerConversations(PROVIDER_USER);
+
+        assertThat(inbox.conversations()).hasSize(2);
+        var first = inbox.conversations().get(0);
+        assertThat(first.jobId()).isEqualTo(JOB);
+        assertThat(first.serviceName()).isEqualTo("Caregiver");
+        assertThat(first.optionName()).isEqualTo("Hospital Care");
+        assertThat(first.startDatetimeUtc()).isEqualTo(Instant.parse("2026-12-02T03:30:00Z"));
+        assertThat(first.marketTimezone()).isEqualTo("Asia/Colombo");
+        assertThat(first.deliveryMode()).isEqualTo("PROVIDER_TO_CUSTOMER");
+        assertThat(first.hospitalName()).isEqualTo("Colombo General Hospital");
+        assertThat(first.locationLabel()).isEqualTo("Colombo 03");
+        assertThat(first.canSend()).isTrue();
+        assertThat(first.participants()).extracting(p -> p.displayName()).containsExactly("Madu Perera");
+
+        var second = inbox.conversations().get(1);
+        assertThat(second.serviceName()).isEqualTo("Caregiver");
+        assertThat(second.optionName()).isNull();
+        assertThat(second.startDatetimeUtc()).isNull();
+        assertThat(second.marketTimezone()).isEqualTo("Asia/Colombo");
+        assertThat(second.hospitalName()).isNull();
+        assertThat(second.locationLabel()).isNull();
+
+        verify(answers, times(1)).findAllByJobIdInAndFieldCode(any(), any());
+        verify(options, times(1)).findAllById(any());
+        verify(serviceTypes, times(1)).findAllById(any());
+        verify(markets, times(1)).findAllById(any());
+        verify(markets, never()).findById(any());
+    }
+
+    @Test
+    void locationLabelIsShortAndNeverAStreetAddress() {
+        var j = new Job();
+        j.setDeliveryMode("CUSTOMER_TO_PROVIDER"); j.setMeetingPointName("Nawala clinic"); j.setCity("Rajagiriya");
+        assertThat(ChatService.locationLabel(j)).isEqualTo("Nawala clinic");
+        j.setMeetingPointName(" "); assertThat(ChatService.locationLabel(j)).isEqualTo("Rajagiriya");
+        j.setDeliveryMode("PROVIDER_TO_CUSTOMER"); j.setCity(null); j.setDistrict("Colombo"); j.setMeetingPointName("Home");
+        assertThat(ChatService.locationLabel(j)).isEqualTo("Colombo");
+        j.setDistrict(null); assertThat(ChatService.locationLabel(j)).isEqualTo("Home");
+        j.setMeetingPointName(null); j.setAddressLine1("12 Galle Road"); assertThat(ChatService.locationLabel(j)).isNull();
+        j.setMeetingPointName("x".repeat(120)); assertThat(ChatService.locationLabel(j)).hasSize(81).endsWith("…");
+    }
+
+    @Test
+    void emptyProviderInboxSkipsContextQueries() {
+        when(jobs.findChatJobsForProvider(eq(PROVIDER_ID), any(), any(), any())).thenReturn(List.of());
+        assertThat(service.providerConversations(PROVIDER_USER).conversations()).isEmpty();
+        verifyNoInteractions(options, serviceTypes, markets, answers);
     }
 
     private void provider(Long id, Long userId, String first) {

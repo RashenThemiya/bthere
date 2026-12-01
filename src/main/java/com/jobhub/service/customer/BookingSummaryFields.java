@@ -9,11 +9,11 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 
 /** Small summary values shared by the provider booking list and the live offers list. */
-final class BookingSummaryFields {
+public final class BookingSummaryFields {
     private BookingSummaryFields() {}
 
     /** Caregiver booking field whose answer is shown on provider request cards. */
-    static final String HOSPITAL_NAME_FIELD = "CG_HOSPITAL_NAME";
+    public static final String HOSPITAL_NAME_FIELD = "CG_HOSPITAL_NAME";
     static final String INVALID_SCHEDULED_DATE = "INVALID_SCHEDULED_DATE";
 
     /** Null/blank means "no filter"; anything else must be a real calendar date in YYYY-MM-DD form. */
@@ -33,7 +33,7 @@ final class BookingSummaryFields {
     }
 
     /** Only a non-blank text answer is a usable hospital name; anything else is null. */
-    static String hospitalName(JsonNode value) {
+    public static String hospitalName(JsonNode value) {
         if (value == null || !value.isTextual()) return null;
         String name = value.asText().trim();
         return name.isEmpty() ? null : name;

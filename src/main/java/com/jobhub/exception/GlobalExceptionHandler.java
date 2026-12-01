@@ -73,6 +73,7 @@ public class GlobalExceptionHandler {
         );
         problem.setTitle("Invalid request value");
         if (exception instanceof InvalidInputException coded) code(problem, coded.getCode());
+        if (exception instanceof InvalidFieldsException fields) problem.setProperty("errors", new LinkedHashMap<>(fields.getErrors()));
         return problem;
     }
 

@@ -15,6 +15,11 @@ enabled development-only MOCK SPI. DISABLED remains the default and PAYHERE rema
 an unconfigured slot. The disabled-external-payment descriptions below apply to
 DISABLED/PAYHERE; consult the mock guide for test-mode request/response behavior.
 
+Update 2026-12-02: real payout bank accounts (account holder, bank, branch, encrypted
+account number) can now be registered and are verified by a finance admin. See
+[payout bank accounts](BANK_ACCOUNTS_API.md). `POST /payment-methods/setup` is still
+mock-only, and card linking is still not available.
+
 Implemented locally on 2026-10-17. Not deployed. This is an internal accounting
 foundation, not an operational bank/card integration or approval to handle live funds.
 No top-up credit endpoint, manual balance adjustment endpoint, unverified webhook,

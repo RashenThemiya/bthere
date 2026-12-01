@@ -73,8 +73,16 @@ public final class ChatApi {
     public record LastMessage(Long messageId, String senderRole, boolean fromYou, String preview, Instant sentAt,
                               int attachmentCount) {}
 
+    /**
+     * Booking context fields (serviceName to locationLabel) are display-only and each may be null:
+     * serviceName/optionName when that record no longer exists; startDatetimeUtc/marketTimezone when the booking has
+     * no start or its market has no valid time zone; hospitalName without a non-blank CG_HOSPITAL_NAME answer;
+     * locationLabel for ONLINE bookings or when no short location is stored.
+     */
     public record Conversation(Long jobId, String jobStatus, boolean canSend, List<Participant> participants,
-                               LastMessage lastMessage, long unreadCount) {}
+                               LastMessage lastMessage, long unreadCount,
+                               String serviceName, String optionName, Instant startDatetimeUtc, String marketTimezone,
+                               String deliveryMode, String hospitalName, String locationLabel) {}
 
     public record Conversations(List<Conversation> conversations, long totalUnread) {}
 }

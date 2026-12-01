@@ -27,10 +27,11 @@ class GatewayServiceTest {
     @Mock CustomerRepository customers;
     @Mock JobRepository jobs;
     @Mock WalletService wallets;
+    @Mock BankAccountService bankAccounts;
     GatewayService service;
     Map<Long,GatewayIntent> state=new HashMap<>();
     @BeforeEach void setup() {
-        service=new GatewayService(new MockPaymentGateway(),intents,methods,users,customers,jobs,wallets);
+        service=new GatewayService(new MockPaymentGateway(),intents,methods,users,customers,jobs,wallets,bankAccounts);
         var user=new User();user.setStatus("ACTIVE");lenient().when(users.lockById(25L)).thenReturn(Optional.of(user));
         lenient().when(intents.findByUserIdAndProviderAndRequestKey(eq(25L),eq("MOCK"),anyString()))
                 .thenAnswer(i -> state.values().stream().filter(v -> i.getArgument(2).equals(v.getRequestKey())).findFirst());
@@ -117,5 +118,36 @@ class GatewayServiceTest {
         when(intents.existsByMethodIdAndStatus(5L,"PENDING")).thenReturn(false);
         service.remove(25L,5L);
         verify(methods).delete(own);
+        verify(bankAccounts,never()).deleteDetail(any());
+    }
+    @Test void realBankAccountIsListedDeletableAndChecksVerificationOnWithdrawal() {
+        var real=new PaymentInstrument();real.setMethodId(9L);real.setUserId(25L);real.setProvider("BANK_TRANSFER");
+        real.setType("BANK_ACCOUNT");real.setStatus("PENDING_VERIFICATION");
+        when(methods.findAllByUserIdAndProvider(25L,"MOCK")).thenReturn(List.of());
+        when(methods.findAllByUserIdAndProvider(25L,"BANK_TRANSFER")).thenReturn(List.of(real));
+        var summary=new com.jobhub.dto.customer.GatewayApi.Method(9L,"BANK_ACCOUNT","Bank •••• 4567",null,"PENDING_VERIFICATION");
+        when(bankAccounts.methods(List.of(real))).thenReturn(List.of(summary));
+        assertThat(service.methods(25L)).containsExactly(summary);
+        when(methods.findById(9L)).thenReturn(Optional.of(real));
+        assertThat(service.method(25L,9L)).isEqualTo(summary);
+        assertThatThrownBy(() -> service.method(26L,9L)).isInstanceOf(ResourceNotFoundException.class);
+
+        doThrow(new ConflictException("This bank account is not verified yet","BANK_ACCOUNT_NOT_VERIFIED"))
+                .when(bankAccounts).requireWithdrawable(real,"LKR");
+        assertThatThrownBy(() -> service.startWallet(25L,"LKR",BigDecimal.TEN,9L,"WITHDRAWAL","w1"))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("BANK_ACCOUNT_NOT_VERIFIED");
+        verify(wallets,never()).gatewayMovement(anyLong(),anyString(),any(),anyLong(),anyString());
+
+        doNothing().when(bankAccounts).requireWithdrawable(real,"LKR");
+        var intent=service.startWallet(25L,"LKR",BigDecimal.TEN,9L,"WITHDRAWAL","w2");
+        verify(wallets).gatewayMovement(25L,"LKR",new BigDecimal("10.00"),intent.intentId(),"WITHDRAW_RESERVE");
+
+        when(intents.existsByMethodIdAndStatus(9L,"PENDING")).thenReturn(true);
+        assertThatThrownBy(() -> service.remove(25L,9L)).isInstanceOf(ConflictException.class)
+                .extracting("code").isEqualTo("PAYMENT_METHOD_IN_USE");
+        when(intents.existsByMethodIdAndStatus(9L,"PENDING")).thenReturn(false);
+        service.remove(25L,9L);
+        verify(bankAccounts).deleteDetail(9L);
+        verify(methods).delete(real);
     }
 }

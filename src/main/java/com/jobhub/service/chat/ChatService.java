@@ -19,10 +19,16 @@ import com.jobhub.repository.chat.ChatReadStateRepository;
 import com.jobhub.repository.customer.CustomerRepository;
 import com.jobhub.repository.job.BookingDispatchEventRepository;
 import com.jobhub.repository.job.BookingRequestRepository;
+import com.jobhub.repository.job.JobCustomFieldAnswerRepository;
 import com.jobhub.repository.job.JobProviderAssignmentRepository;
 import com.jobhub.repository.job.JobRepository;
+import com.jobhub.repository.market.MarketRepository;
+import com.jobhub.repository.provider.ServiceOptionRepository;
 import com.jobhub.repository.provider.ServiceProviderRepository;
+import com.jobhub.repository.provider.ServiceProviderTypeRepository;
 import com.jobhub.service.audit.AuditService;
+import com.jobhub.service.customer.BookingSummaryFields;
+import com.jobhub.service.customer.MarketTime;
 import com.jobhub.service.upload.ProfilePhotoUrls;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -83,6 +89,10 @@ public class ChatService {
     private final ChatCipher cipher;
     private final ProfilePhotoUrls photoUrls;
     private final AuditService audit;
+    private final ServiceOptionRepository options;
+    private final ServiceProviderTypeRepository serviceTypes;
+    private final MarketRepository markets;
+    private final JobCustomFieldAnswerRepository answers;
 
     /** The signed-in user in one booking chat. providerId is set for providers. */
     private record Viewer(String role, Long userId, Long providerId) {}
@@ -464,6 +474,8 @@ public class ChatService {
     }
 
     private Conversations conversations(List<Job> list, Viewer viewer) {
+        // Booking context for every listed job in a fixed number of batched queries, never one per conversation.
+        Map<Long, BookingContext> context = bookingContexts(list);
         List<Conversation> rows = new ArrayList<>();
         Map<Conversation, Instant> activity = new HashMap<>();
         for (var job : list) {
@@ -484,13 +496,84 @@ public class ChatService {
             var row = new Conversation(job.getJobId(), job.getJobStatus(), canSend,
                     members.stream().filter(m -> !viewer.userId().equals(m.userId()))
                             .map(m -> participant(m, viewer)).toList(),
-                    last, latest == null ? 0 : unread(job.getJobId(), viewer.userId(), myRead));
+                    last, latest == null ? 0 : unread(job.getJobId(), viewer.userId(), myRead),
+                    ctx(context, job).serviceName(), ctx(context, job).optionName(),
+                    ctx(context, job).startUtc(), ctx(context, job).marketTimezone(), job.getDeliveryMode(),
+                    ctx(context, job).hospitalName(), locationLabel(job));
             rows.add(row);
             activity.put(row, latest != null ? latest.getCreatedAt() : instant(job.getUpdatedAt()));
         }
         rows.sort(Comparator.comparing((Conversation c) -> activity.get(c),
                 Comparator.nullsLast(Comparator.reverseOrder())));
         return new Conversations(rows, rows.stream().mapToLong(Conversation::unreadCount).sum());
+    }
+
+    private record BookingContext(String serviceName, String optionName, Instant startUtc, String marketTimezone,
+                                  String hospitalName) {}
+
+    private static final BookingContext NO_CONTEXT = new BookingContext(null, null, null, null, null);
+    private static final int LOCATION_LABEL_LENGTH = 80;
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static BookingContext ctx(Map<Long, BookingContext> context, Job job) {
+        return context.getOrDefault(job.getJobId(), NO_CONTEXT);
+    }
+
+    /** Four batched queries for the whole inbox: options, service types, markets and hospital answers. */
+    private Map<Long, BookingContext> bookingContexts(List<Job> list) {
+        if (list.isEmpty()) return Map.of();
+        Map<Long, String> optionNames = new HashMap<>();
+        options.findAllById(list.stream().map(Job::getServiceOptionId).filter(Objects::nonNull).distinct().toList())
+                .forEach(o -> optionNames.put(o.getOptionId(), o.getName()));
+        Map<Long, String> serviceNames = new HashMap<>();
+        serviceTypes.findAllById(list.stream().map(Job::getServiceProviderTypeId).filter(Objects::nonNull).distinct().toList())
+                .forEach(t -> serviceNames.put(t.getServiceProviderTypeId(), t.getName()));
+        Map<Long, com.jobhub.entity.market.Market> marketById = new HashMap<>();
+        markets.findAllById(list.stream().map(Job::getMarketId).filter(Objects::nonNull).distinct().toList())
+                .forEach(m -> marketById.put(m.getMarketId(), m));
+        Map<Long, String> hospitals = new HashMap<>();
+        answers.findAllByJobIdInAndFieldCode(list.stream().map(Job::getJobId).toList(),
+                BookingSummaryFields.HOSPITAL_NAME_FIELD).forEach(a -> {
+            String name = BookingSummaryFields.hospitalName(json(a.getValueJson()));
+            if (name != null) hospitals.putIfAbsent(a.getJobId(), name);
+        });
+        Map<Long, BookingContext> result = new HashMap<>();
+        for (var job : list) {
+            var time = MarketTime.of(job, id -> Optional.ofNullable(marketById.get(id)));
+            result.put(job.getJobId(), new BookingContext(serviceNames.get(job.getServiceProviderTypeId()),
+                    optionNames.get(job.getServiceOptionId()), time.startUtc(), time.marketTimezone(),
+                    hospitals.get(job.getJobId())));
+        }
+        return result;
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode json(String value) {
+        if (value == null) return null;
+        try {
+            return JSON.readTree(value);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * A short place name, never a street address. At a provider location: its name, else the city. At the customer's
+     * place: city, else district, else the meeting-point name. ONLINE bookings have no location.
+     */
+    static String locationLabel(Job job) {
+        if ("ONLINE".equals(job.getDeliveryMode())) return null;
+        String label = "CUSTOMER_TO_PROVIDER".equals(job.getDeliveryMode())
+                ? firstNonBlank(job.getMeetingPointName(), job.getCity())
+                : firstNonBlank(job.getCity(), job.getDistrict(), job.getMeetingPointName());
+        if (label == null) return null;
+        return label.length() > LOCATION_LABEL_LENGTH ? label.substring(0, LOCATION_LABEL_LENGTH) + "…" : label;
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) return value.trim();
+        }
+        return null;
     }
 
     private void notifyOthers(Job job, Viewer sender, List<Member> members, Instant now) {

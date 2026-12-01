@@ -66,7 +66,14 @@ the same request and response shapes.
       ],
       "lastMessage": { "messageId": 102, "senderRole": "PROVIDER", "fromYou": false,
                        "preview": "I'm at the gate", "sentAt": "2026-11-18T10:15:02Z" },
-      "unreadCount": 1
+      "unreadCount": 1,
+      "serviceName": "Caregiver",
+      "optionName": "Hospital Care",
+      "startDatetimeUtc": "2026-12-02T03:30:00Z",
+      "marketTimezone": "Asia/Colombo",
+      "deliveryMode": "PROVIDER_TO_CUSTOMER",
+      "hospitalName": "Colombo General Hospital",
+      "locationLabel": "Colombo 03"
     }
   ],
   "totalUnread": 1
@@ -76,6 +83,26 @@ the same request and response shapes.
 - Lists up to 50 recent bookings, most recent activity first.
 - `participants` excludes you. `lastMessage` is `null` for an open chat with no messages yet.
 - Use `totalUnread` for a badge.
+
+#### Booking context (display only, every field nullable)
+
+These fields tell apart several chats with the same customer, without one booking-detail call per row. Both the
+customer and provider inboxes return them. They come from the same bookings the inbox already lists, so the
+existing ownership and team-access rules apply to them too. They are loaded with four batched queries for the
+whole inbox (options, service types, markets, hospital answers), never one query per conversation.
+
+| Field | Source | `null` when |
+|---|---|---|
+| `serviceName` | Main service record (e.g. Caregiver) | That record no longer exists |
+| `optionName` | Service option record (e.g. Hospital Care), separate from `serviceName` | No option, or the record no longer exists |
+| `startDatetimeUtc` | Booked start (pickup time for a ride) as a UTC instant | No start time, or the market has no valid time zone |
+| `marketTimezone` | IANA zone of the booking's market. Use it to show `startDatetimeUtc` in market time | The market has no valid time zone |
+| `deliveryMode` | `PROVIDER_TO_CUSTOMER`, `CUSTOMER_TO_PROVIDER` or `ONLINE` | Legacy booking without a mode |
+| `hospitalName` | The booking's `CG_HOSPITAL_NAME` answer, trimmed. No other answers are exposed | Not answered, blank, not text, or not a Caregiver booking |
+| `locationLabel` | Short place name, at most 80 characters (longer is cut with `…`). Never a street address. At a provider location: its name, else the city. At the customer's place: city, else district, else meeting-point name | `ONLINE`, or none of those values is stored |
+
+Suggested row: customer name / `optionName` (or `serviceName`) · start in `marketTimezone` /
+`hospitalName ?? locationLabel` / last message + unread count.
 
 ### GET `/bookings/{jobId}/messages`
 

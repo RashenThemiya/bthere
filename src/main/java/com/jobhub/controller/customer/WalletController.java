@@ -19,6 +19,7 @@ import java.util.List;
 public class WalletController {
     private final WalletService wallets;
     private final com.jobhub.service.finance.GatewayService gateway;
+    private final com.jobhub.service.finance.BankAccountService bankAccounts;
     @GetMapping("/wallet-capabilities")
     public Capabilities capabilities() { return gateway.settings().capabilities(); }
     @GetMapping("/payment-settings")
@@ -57,6 +58,27 @@ public class WalletController {
     @PostMapping("/payment-methods/setup")
     public com.jobhub.dto.customer.GatewayApi.Method setup(@AuthenticationPrincipal AuthenticatedUser user,@RequestParam @Pattern(regexp="CARD|BANK_ACCOUNT") String type) {
         return gateway.setup(user.id(),type);
+    }
+    /** Form rules and ACTIVE banks for a market. See docs/BANK_ACCOUNTS_API.md. */
+    @GetMapping("/bank-account-form")
+    public com.jobhub.dto.customer.BankAccountApi.Form bankAccountForm(@RequestParam Long marketId) {
+        return bankAccounts.form(marketId);
+    }
+    @GetMapping("/banks/{bankId}/branches")
+    public List<com.jobhub.dto.customer.BankAccountApi.BranchOption> branches(@PathVariable Long bankId,
+            @RequestParam(required=false) @Size(max=100) String q) {
+        return bankAccounts.branches(bankId,q);
+    }
+    /** Registers the user's real payout bank account; it starts PENDING_VERIFICATION. */
+    @PostMapping("/payment-methods/bank-accounts")
+    @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public com.jobhub.dto.customer.GatewayApi.Method registerBankAccount(@AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody com.jobhub.dto.customer.BankAccountApi.Register request) {
+        return bankAccounts.register(user.id(),request);
+    }
+    @GetMapping("/payment-methods/{methodId}")
+    public com.jobhub.dto.customer.GatewayApi.Method method(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long methodId) {
+        return gateway.method(user.id(),methodId);
     }
     @DeleteMapping("/payment-methods/{methodId}")
     @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)

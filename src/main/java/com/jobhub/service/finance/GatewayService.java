@@ -26,9 +26,22 @@ public class GatewayService {
     private final CustomerRepository customers;
     private final JobRepository jobs;
     private final WalletService wallets;
+    private final BankAccountService bankAccounts;
 
     public Settings settings() { return new Settings(gateway.capabilities(),gateway.name(),gateway.isMock()); }
-    public List<Method> methods(Long userId) { return instruments.findAllByUserIdAndProvider(userId,gateway.name()).stream().map(this::method).toList(); }
+    /** Gateway (e.g. mock) methods first, then the user's real payout bank account, if any. */
+    public List<Method> methods(Long userId) {
+        var result=new ArrayList<Method>();
+        String provider=gateway.name();
+        if(!BankAccountService.PROVIDER.equals(provider))
+            instruments.findAllByUserIdAndProvider(userId,provider).forEach(m -> result.add(method(m)));
+        result.addAll(bankAccounts.methods(instruments.findAllByUserIdAndProvider(userId,BankAccountService.PROVIDER)));
+        return result;
+    }
+    public Method method(Long userId,Long methodId) {
+        var m=owned(userId,methodId);
+        return BankAccountService.PROVIDER.equals(m.getProvider())?bankAccounts.methods(List.of(m)).get(0):method(m);
+    }
     @Transactional
     public Method setup(Long userId,String type) {
         gateway.requireEnabled();
@@ -45,9 +58,9 @@ public class GatewayService {
     @Transactional
     public void remove(Long userId,Long methodId) {
         lockUser(userId); // Serializes with startWallet, which locks the user before creating an intent.
-        var m=instruments.findById(methodId).filter(x -> userId.equals(x.getUserId()) && gateway.name().equals(x.getProvider()))
-                .orElseThrow(() -> new ResourceNotFoundException("Payment method not found"));
-        if (intents.existsByMethodIdAndStatus(methodId,"PENDING")) throw new ConflictException("Payment method is used by a pending payment");
+        var m=owned(userId,methodId);
+        if (intents.existsByMethodIdAndStatus(methodId,"PENDING")) throw new ConflictException("Payment method is used by a pending payment","PAYMENT_METHOD_IN_USE");
+        if (BankAccountService.PROVIDER.equals(m.getProvider())) bankAccounts.deleteDetail(methodId);
         instruments.delete(m);
     }
     @Transactional
@@ -63,7 +76,7 @@ public class GatewayService {
             if (owed!=null && owed.signum()>0)
                 throw new ConflictException("Pay the outstanding cancellation penalty of "+currency+" "+owed+" before withdrawing");
         }
-        validateMethod(userId,methodId,"WITHDRAWAL".equals(purpose)?"BANK_ACCOUNT":"CARD","WITHDRAWAL".equals(purpose));
+        validateMethod(userId,methodId,"WITHDRAWAL".equals(purpose)?"BANK_ACCOUNT":"CARD","WITHDRAWAL".equals(purpose),currency);
         var intent=create(userId,purpose,currency,amount,null,methodId,key);
         if ("WITHDRAWAL".equals(purpose) && "PENDING".equals(intent.getStatus())) {
             wallets.gatewayMovement(userId,currency,amount,intent.getIntentId(),"WITHDRAW_RESERVE");
@@ -132,11 +145,18 @@ public class GatewayService {
         i.setPurpose(purpose);i.setCurrencyCode(currency);i.setAmount(amount);i.setJobId(job);i.setMethodId(method);i.setStatus("PENDING");i=intents.save(i);
         i.setStatus(gateway.start(new PaymentGateway.Request(i.getIntentId(),userId,purpose,currency,amount,job,method)));return intents.save(i);
     }
-    private void validateMethod(Long userId,Long id,String type,boolean required) {
-        if(id==null) { if(required)throw new IllegalArgumentException("Select a verified mock bank method");return; }
-        instruments.findById(id).filter(m -> userId.equals(m.getUserId()) && gateway.name().equals(m.getProvider())
-                && type.equals(m.getType()) && "VERIFIED_MOCK".equals(m.getStatus()))
-                .orElseThrow(() -> new ResourceNotFoundException("Verified payment method not found"));
+    private void validateMethod(Long userId,Long id,String type,boolean required,String currency) {
+        if(id==null) { if(required)throw new IllegalArgumentException("Select a verified bank account");return; }
+        var owned=instruments.findById(id).filter(m -> userId.equals(m.getUserId()) && type.equals(m.getType())).orElse(null);
+        if(owned!=null && BankAccountService.PROVIDER.equals(owned.getProvider())) { bankAccounts.requireWithdrawable(owned,currency);return; }
+        Optional.ofNullable(owned).filter(m -> gateway.name().equals(m.getProvider()) && "VERIFIED_MOCK".equals(m.getStatus()))
+                .orElseThrow(() -> new ResourceNotFoundException("Verified payment method not found","PAYMENT_METHOD_NOT_FOUND"));
+    }
+    /** Own method of the current gateway, or the user's real bank account; anything else is 404. */
+    private PaymentInstrument owned(Long userId,Long methodId) {
+        return instruments.findById(methodId).filter(x -> userId.equals(x.getUserId())
+                        && (gateway.name().equals(x.getProvider()) || BankAccountService.PROVIDER.equals(x.getProvider())))
+                .orElseThrow(() -> new ResourceNotFoundException("Payment method not found","PAYMENT_METHOD_NOT_FOUND"));
     }
     private void lockUser(Long id) {users.lockById(id).filter(u -> "ACTIVE".equals(u.getStatus())).orElseThrow(() -> new ConflictException("Inactive account"));}
     private void validateKey(String key) {if(key==null||key.isBlank()||key.length()>100)throw new IllegalArgumentException("Idempotency-Key is required, maximum100characters");}
@@ -144,7 +164,9 @@ public class GatewayService {
     private Method method(PaymentInstrument m) {
         // Mock cards saved before brand existed are the synthetic Visa 4242.
         String brand=m.getBrand()==null && "CARD".equals(m.getType()) && "VERIFIED_MOCK".equals(m.getStatus())?"VISA":m.getBrand();
-        return new Method(m.getMethodId(),m.getType(),m.getDisplayLabel(),brand,m.getStatus());
+        boolean withdrawable="BANK_ACCOUNT".equals(m.getType()) && "VERIFIED_MOCK".equals(m.getStatus())
+                && gateway.capabilities()!=null && gateway.capabilities().withdrawals();
+        return new Method(m.getMethodId(),m.getType(),m.getDisplayLabel(),brand,m.getStatus(),withdrawable,null);
     }
     private Intent response(GatewayIntent i) {return new Intent(i.getIntentId(),i.getPurpose(),i.getCurrencyCode(),i.getAmount(),i.getJobId(),i.getMethodId(),i.getStatus());}
 }

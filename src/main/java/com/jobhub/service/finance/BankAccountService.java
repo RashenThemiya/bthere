@@ -1,0 +1,428 @@
+package com.jobhub.service.finance;
+
+import com.jobhub.dto.customer.BankAccountApi.*;
+import com.jobhub.dto.customer.GatewayApi.Method;
+import com.jobhub.entity.finance.Bank;
+import com.jobhub.entity.finance.BankAccountDetail;
+import com.jobhub.entity.finance.BankBranch;
+import com.jobhub.entity.finance.PaymentInstrument;
+import com.jobhub.entity.market.Market;
+import com.jobhub.exception.ConflictException;
+import com.jobhub.exception.InvalidFieldsException;
+import com.jobhub.exception.ResourceNotFoundException;
+import com.jobhub.payments.PaymentGateway;
+import com.jobhub.repository.auth.UserRepository;
+import com.jobhub.repository.finance.*;
+import com.jobhub.repository.market.MarketRepository;
+import com.jobhub.service.audit.AuditService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.*;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * Real payout bank accounts: one per user, submitted by the user and verified by a finance admin. Stored as a
+ * BANK_TRANSFER {@link PaymentInstrument} plus an encrypted {@link BankAccountDetail}. The full account number is only
+ * ever returned to a SUPER_ADMIN/FINANCE_ADMIN reviewer, and every such read is audited.
+ */
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class BankAccountService {
+    public static final String PROVIDER = "BANK_TRANSFER";
+    public static final String TYPE = "BANK_ACCOUNT";
+    public static final String PENDING = "PENDING_VERIFICATION";
+    public static final String VERIFIED = "VERIFIED";
+    public static final String REJECTED = "REJECTED";
+    static final Set<String> ACTIVE_REGISTRATIONS = Set.of(PENDING, VERIFIED);
+    static final int HOLDER_MIN = 2, HOLDER_MAX = 100, REASON_MIN = 3, REASON_MAX = 500;
+    static final String HOLDER_PATTERN = "^[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*$";
+    private static final Pattern HOLDER = Pattern.compile(HOLDER_PATTERN);
+    private static final Pattern DIGITS = Pattern.compile("\\d+");
+    static final String INVALID = "BANK_ACCOUNT_INVALID";
+
+    private final PaymentInstrumentRepository instruments;
+    private final BankAccountDetailRepository details;
+    private final BankRepository banks;
+    private final BankBranchRepository branches;
+    private final MarketRepository markets;
+    private final UserRepository users;
+    private final GatewayIntentRepository intents;
+    private final BankAccountCipher cipher;
+    private final PaymentGateway gateway;
+    private final AuditService audit;
+
+    // ---------- user ----------
+
+    public Form form(Long marketId) {
+        Market market = market(marketId);
+        String currency = supportedCurrency(market);
+        List<Bank> active = banks.findAllByCountryCodeAndStatusOrderByDisplayOrderAscNameAsc(market.getCountryCode(), "ACTIVE");
+        Map<Long, Long> branchCounts = activeBranchCounts(active.stream().map(Bank::getBankId).toList());
+        // A bank that needs a branch but has none loaded cannot be completed, so it is not offered.
+        List<BankOption> options = active.stream()
+                .filter(b -> !b.isBranchRequired() || branchCounts.getOrDefault(b.getBankId(), 0L) > 0)
+                .map(b -> new BankOption(b.getBankId(), b.getCode(), b.getName(), b.isBranchRequired(),
+                        b.getAccountNumberMinLength(), b.getAccountNumberMaxLength()))
+                .toList();
+        List<FieldRule> fields = List.of(
+                new FieldRule("accountHolderName", true, HOLDER_MIN, HOLDER_MAX, HOLDER_PATTERN,
+                        "Name exactly as on the bank account. Letters, spaces, . ' - only"),
+                new FieldRule("bankId", true, null, null, null, "One of banks[].bankId"),
+                new FieldRule("branchId", false, null, null, null,
+                        "Required when the selected bank has branchRequired = true; from GET /banks/{bankId}/branches"),
+                new FieldRule("accountNumber", true, null, null, "^[0-9 -]+$",
+                        "Digits only after removing spaces and '-'; length per bank (banks[].accountNumberMinLength..MaxLength)"));
+        return new Form(market.getMarketId(), market.getCountryCode(), currency, fields, options);
+    }
+
+    public List<BranchOption> branches(Long bankId, String query) {
+        Bank bank = banks.findById(bankId).filter(b -> "ACTIVE".equals(b.getStatus()))
+                .orElseThrow(() -> new ResourceNotFoundException("Bank not found", "BANK_NOT_SUPPORTED"));
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        return branches.findAllByBankIdAndStatusOrderByNameAscCodeAsc(bank.getBankId(), "ACTIVE").stream()
+                .filter(b -> q.isEmpty() || b.getName().toLowerCase(Locale.ROOT).contains(q)
+                        || b.getCode().toLowerCase(Locale.ROOT).startsWith(q)
+                        || b.getCity() != null && b.getCity().toLowerCase(Locale.ROOT).contains(q))
+                .map(b -> new BranchOption(b.getBranchId(), b.getCode(), b.getName(), b.getCity()))
+                .toList();
+    }
+
+    @Transactional
+    public Method register(Long userId, Register input) {
+        if (input == null) throw invalid(Map.of("accountNumber", "Bank account details are required"));
+        Map<String, String> errors = new LinkedHashMap<>();
+        Market market = null;
+        String currency = null;
+        if (input.marketId() == null) {
+            errors.put("marketId", "Select a market");
+        } else {
+            market = markets.findById(input.marketId()).filter(m -> "ACTIVE".equals(m.getStatus())).orElse(null);
+            if (market == null) errors.put("marketId", "Market is not available");
+            else {
+                try {
+                    currency = WalletService.currency(market.getDefaultCurrency());
+                } catch (IllegalArgumentException e) {
+                    errors.put("marketId", "Bank accounts are not supported in this market yet");
+                }
+            }
+        }
+        Bank bank = null;
+        if (input.bankId() == null) {
+            errors.put("bankId", "Select a bank");
+        } else if (market != null) {
+            String country = market.getCountryCode();
+            bank = banks.findById(input.bankId())
+                    .filter(b -> "ACTIVE".equals(b.getStatus()) && country.equals(b.getCountryCode())).orElse(null);
+            if (bank == null) {
+                throw new InvalidFieldsException("This bank is not supported for payouts", "BANK_NOT_SUPPORTED",
+                        Map.of("bankId", "This bank is not supported for payouts"));
+            }
+        }
+        String holder = holderName(input.accountHolderName(), errors);
+        BankBranch branch = bank == null ? null : branch(bank, input.branchId(), errors);
+        String accountNumber = accountNumber(input.accountNumber(), bank, errors);
+        if (!errors.isEmpty()) throw invalid(errors);
+
+        lockUser(userId);
+        PaymentInstrument existing = instruments.findByUserIdAndProviderAndType(userId, PROVIDER, TYPE).orElse(null);
+        if (existing != null && ACTIVE_REGISTRATIONS.contains(existing.getStatus())) {
+            throw new ConflictException("You already have a bank account. Remove it before adding another one",
+                    "BANK_ACCOUNT_ALREADY_EXISTS");
+        }
+        String fingerprint = cipher.fingerprint(market.getCountryCode(), bank.getCode(), accountNumber);
+        if (details.existsForOtherUser(fingerprint, userId, ACTIVE_REGISTRATIONS)) {
+            throw new ConflictException("This bank account cannot be added. Contact support if it belongs to you",
+                    "BANK_ACCOUNT_DUPLICATE");
+        }
+        String last4 = accountNumber.substring(accountNumber.length() - 4);
+        // A rejected registration is replaced in place, keeping its methodId.
+        PaymentInstrument method = existing != null ? existing : new PaymentInstrument();
+        method.setUserId(userId);
+        method.setProvider(PROVIDER);
+        method.setType(TYPE);
+        method.setBrand(null);
+        method.setDisplayLabel(label(bank.getName(), last4));
+        method.setStatus(PENDING);
+        method = instruments.save(method);
+        BankAccountDetail detail = details.findById(method.getMethodId()).orElseGet(BankAccountDetail::new);
+        detail.setMethodId(method.getMethodId());
+        detail.setMarketId(market.getMarketId());
+        detail.setCountryCode(market.getCountryCode());
+        detail.setCurrencyCode(currency);
+        detail.setBankId(bank.getBankId());
+        detail.setBranchId(branch == null ? null : branch.getBranchId());
+        detail.setAccountHolderName(holder);
+        detail.setAccountNumberCiphertext(cipher.encrypt(userId, accountNumber));
+        detail.setAccountNumberLast4(last4);
+        detail.setAccountNumberFingerprint(fingerprint);
+        detail.setSubmittedAt(Instant.now());
+        detail.setReviewedByUserId(null);
+        detail.setReviewedAt(null);
+        detail.setRejectionReason(null);
+        details.save(detail);
+        audit.record(userId, existing == null ? "BANK_ACCOUNT_SUBMITTED" : "BANK_ACCOUNT_RESUBMITTED",
+                "PAYMENT_INSTRUMENT", method.getMethodId(), null, safe(detail, bank));
+        return methods(List.of(method)).get(0);
+    }
+
+    /** Methods for BANK_TRANSFER rows, with masked summaries loaded in a fixed number of queries. */
+    public List<Method> methods(List<PaymentInstrument> rows) {
+        if (rows.isEmpty()) return List.of();
+        Map<Long, Summary> summaries = summaries(rows);
+        boolean withdrawals = withdrawalsEnabled();
+        return rows.stream().map(m -> new Method(m.getMethodId(), m.getType(), m.getDisplayLabel(), null, m.getStatus(),
+                withdrawals && VERIFIED.equals(m.getStatus()), summaries.get(m.getMethodId()))).toList();
+    }
+
+    /** Throws unless this BANK_TRANSFER method can receive a withdrawal in currency. */
+    public void requireWithdrawable(PaymentInstrument method, String currency) {
+        if (!VERIFIED.equals(method.getStatus())) {
+            throw new ConflictException(REJECTED.equals(method.getStatus())
+                    ? "This bank account was rejected; add a new one" : "This bank account is not verified yet",
+                    "BANK_ACCOUNT_NOT_VERIFIED");
+        }
+        BankAccountDetail detail = details.findById(method.getMethodId())
+                .orElseThrow(() -> new ResourceNotFoundException("Verified payment method not found", "PAYMENT_METHOD_NOT_FOUND"));
+        if (!detail.getCurrencyCode().equals(currency)) {
+            throw new ConflictException("This bank account receives " + detail.getCurrencyCode() + " only",
+                    "BANK_ACCOUNT_CURRENCY_MISMATCH");
+        }
+    }
+
+    @Transactional
+    public void deleteDetail(Long methodId) {
+        details.findById(methodId).ifPresent(details::delete);
+    }
+
+    // ---------- admin review ----------
+
+    public Page<AdminItem> queue(String status, int page, int size) {
+        String wanted = status == null || status.isBlank() ? PENDING : status.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of(PENDING, VERIFIED, REJECTED).contains(wanted)) {
+            throw new IllegalArgumentException("status must be PENDING_VERIFICATION, VERIFIED or REJECTED");
+        }
+        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("page >= 0 and size 1-100 are required");
+        Page<BankAccountDetail> found = details.findAllByInstrumentStatus(wanted, PageRequest.of(page, size));
+        Map<Long, PaymentInstrument> byId = instruments.findAllByMethodIdIn(
+                found.getContent().stream().map(BankAccountDetail::getMethodId).toList()).stream()
+                .collect(Collectors.toMap(PaymentInstrument::getMethodId, m -> m));
+        Map<Long, Summary> summaries = summaries(found.getContent(), byId);
+        return found.map(d -> {
+            PaymentInstrument m = byId.get(d.getMethodId());
+            return new AdminItem(d.getMethodId(), m == null ? null : m.getUserId(), m == null ? null : m.getStatus(),
+                    summaries.get(d.getMethodId()));
+        });
+    }
+
+    @Transactional
+    public AdminDetail detail(Long adminId, Long methodId) {
+        PaymentInstrument method = bankMethod(methodId);
+        BankAccountDetail detail = detailOf(methodId);
+        String accountNumber = cipher.decrypt(method.getUserId(), detail.getAccountNumberCiphertext());
+        List<Long> others = details.findAllByAccountNumberFingerprint(detail.getAccountNumberFingerprint()).stream()
+                .map(BankAccountDetail::getMethodId).filter(id -> !id.equals(methodId)).sorted().toList();
+        audit.record(adminId, "BANK_ACCOUNT_VIEWED", "PAYMENT_INSTRUMENT", methodId, null,
+                Map.of("ownerUserId", method.getUserId()));
+        return new AdminDetail(methodId, method.getUserId(), method.getStatus(),
+                summaries(List.of(detail), Map.of(methodId, method)).get(methodId), accountNumber, others);
+    }
+
+    @Transactional
+    public AdminItem verify(Long adminId, Long methodId) {
+        PaymentInstrument method = lockedBankMethod(methodId);
+        if (!PENDING.equals(method.getStatus())) {
+            throw new ConflictException("Only a bank account waiting for verification can be verified",
+                    "BANK_ACCOUNT_NOT_PENDING");
+        }
+        BankAccountDetail detail = detailOf(methodId);
+        if (details.existsForOtherUser(detail.getAccountNumberFingerprint(), method.getUserId(), Set.of(VERIFIED))) {
+            throw new ConflictException("The same bank account is already verified for another user",
+                    "BANK_ACCOUNT_DUPLICATE");
+        }
+        return review(adminId, method, detail, VERIFIED, null);
+    }
+
+    @Transactional
+    public AdminItem reject(Long adminId, Long methodId, Reject input) {
+        String reason = input == null || input.reason() == null ? "" : input.reason().trim();
+        if (reason.length() < REASON_MIN || reason.length() > REASON_MAX) {
+            throw invalid(Map.of("reason", "Reason must be " + REASON_MIN + "-" + REASON_MAX + " characters"));
+        }
+        PaymentInstrument method = lockedBankMethod(methodId);
+        if (!ACTIVE_REGISTRATIONS.contains(method.getStatus())) {
+            throw new ConflictException("This bank account is already rejected", "BANK_ACCOUNT_NOT_PENDING");
+        }
+        if (intents.existsByMethodIdAndStatus(methodId, "PENDING")) {
+            throw new ConflictException("Payment method is used by a pending payment", "PAYMENT_METHOD_IN_USE");
+        }
+        return review(adminId, method, detailOf(methodId), REJECTED, reason);
+    }
+
+    private AdminItem review(Long adminId, PaymentInstrument method, BankAccountDetail detail, String status, String reason) {
+        String before = method.getStatus();
+        method.setStatus(status);
+        instruments.save(method);
+        detail.setReviewedByUserId(adminId);
+        detail.setReviewedAt(Instant.now());
+        detail.setRejectionReason(reason);
+        details.save(detail);
+        audit.record(adminId, VERIFIED.equals(status) ? "BANK_ACCOUNT_VERIFIED" : "BANK_ACCOUNT_REJECTED",
+                "PAYMENT_INSTRUMENT", method.getMethodId(), Map.of("status", before),
+                reason == null ? Map.of("status", status) : Map.of("status", status, "reason", reason));
+        return new AdminItem(method.getMethodId(), method.getUserId(), status,
+                summaries(List.of(detail), Map.of(method.getMethodId(), method)).get(method.getMethodId()));
+    }
+
+    // ---------- helpers ----------
+
+    private Map<Long, Summary> summaries(List<PaymentInstrument> rows) {
+        Map<Long, PaymentInstrument> byId = rows.stream().collect(Collectors.toMap(PaymentInstrument::getMethodId, m -> m, (a, b) -> a));
+        return summaries(details.findAllByMethodIdIn(byId.keySet()), byId);
+    }
+
+    private Map<Long, Summary> summaries(List<BankAccountDetail> list, Map<Long, PaymentInstrument> methods) {
+        if (list.isEmpty()) return Map.of();
+        Map<Long, Bank> bankById = byId(banks.findAllById(list.stream().map(BankAccountDetail::getBankId).distinct().toList()),
+                Bank::getBankId);
+        Map<Long, BankBranch> branchById = byId(branches.findAllById(list.stream().map(BankAccountDetail::getBranchId)
+                .filter(Objects::nonNull).distinct().toList()), BankBranch::getBranchId);
+        Map<Long, Summary> result = new HashMap<>();
+        for (BankAccountDetail d : list) {
+            Bank bank = bankById.get(d.getBankId());
+            BankBranch branch = d.getBranchId() == null ? null : branchById.get(d.getBranchId());
+            PaymentInstrument m = methods.get(d.getMethodId());
+            String status = m == null ? null : m.getStatus();
+            result.put(d.getMethodId(), new Summary(d.getBankId(), bank == null ? null : bank.getCode(),
+                    bank == null ? null : bank.getName(), d.getBranchId(), branch == null ? null : branch.getCode(),
+                    branch == null ? null : branch.getName(), d.getAccountHolderName(), mask(d.getAccountNumberLast4()),
+                    d.getCurrencyCode(), d.getMarketId(), status, REJECTED.equals(status) ? d.getRejectionReason() : null,
+                    d.getSubmittedAt(), d.getReviewedAt()));
+        }
+        return result;
+    }
+
+    private static <T> Map<Long, T> byId(Iterable<T> values, Function<T, Long> id) {
+        Map<Long, T> map = new HashMap<>();
+        values.forEach(v -> map.put(id.apply(v), v));
+        return map;
+    }
+
+    private Map<Long, Long> activeBranchCounts(List<Long> bankIds) {
+        Map<Long, Long> counts = new HashMap<>();
+        if (bankIds.isEmpty()) return counts;
+        for (Object[] row : branches.countActiveByBank(bankIds)) counts.put((Long) row[0], ((Number) row[1]).longValue());
+        return counts;
+    }
+
+    private boolean withdrawalsEnabled() {
+        try {
+            return gateway.capabilities() != null && gateway.capabilities().withdrawals();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    static String mask(String last4) {
+        return last4 == null ? null : "•••• " + last4;
+    }
+
+    private static String label(String bankName, String last4) {
+        String name = bankName.length() > 80 ? bankName.substring(0, 80) : bankName;
+        return name + " " + mask(last4);
+    }
+
+    /** Audit payload without the account number. */
+    private static Map<String, Object> safe(BankAccountDetail d, Bank bank) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("bankCode", bank.getCode());
+        value.put("branchId", d.getBranchId());
+        value.put("accountNumberLast4", d.getAccountNumberLast4());
+        value.put("marketId", d.getMarketId());
+        return value;
+    }
+
+    private static String holderName(String raw, Map<String, String> errors) {
+        String name = raw == null ? "" : raw.trim().replaceAll("\\s+", " ");
+        if (name.isEmpty()) errors.put("accountHolderName", "Enter the account holder name");
+        else if (name.length() < HOLDER_MIN || name.length() > HOLDER_MAX)
+            errors.put("accountHolderName", "Account holder name must be " + HOLDER_MIN + "-" + HOLDER_MAX + " characters");
+        else if (!HOLDER.matcher(name).matches())
+            errors.put("accountHolderName", "Use letters, spaces, full stops, apostrophes and hyphens only");
+        return name;
+    }
+
+    private BankBranch branch(Bank bank, Long branchId, Map<String, String> errors) {
+        if (branchId == null) {
+            if (bank.isBranchRequired()) errors.put("branchId", "Select a branch");
+            return null;
+        }
+        BankBranch branch = branches.findById(branchId)
+                .filter(b -> bank.getBankId().equals(b.getBankId()) && "ACTIVE".equals(b.getStatus())).orElse(null);
+        if (branch == null) errors.put("branchId", "Select a branch of the selected bank");
+        return branch;
+    }
+
+    /** Never echoes the submitted value in a message. */
+    private static String accountNumber(String raw, Bank bank, Map<String, String> errors) {
+        String digits = raw == null ? "" : raw.replace(" ", "").replace("-", "");
+        if (digits.isEmpty()) {
+            errors.put("accountNumber", "Enter the account number");
+        } else if (!DIGITS.matcher(digits).matches()) {
+            errors.put("accountNumber", "Account number must contain digits only");
+        } else if (bank != null && (digits.length() < bank.getAccountNumberMinLength()
+                || digits.length() > bank.getAccountNumberMaxLength())) {
+            errors.put("accountNumber", "Account number must be " + bank.getAccountNumberMinLength() + "-"
+                    + bank.getAccountNumberMaxLength() + " digits for " + bank.getName());
+        } else if (digits.length() < 4) {
+            errors.put("accountNumber", "Account number is too short");
+        }
+        return digits;
+    }
+
+    private Market market(Long marketId) {
+        if (marketId == null) throw invalid(Map.of("marketId", "Select a market"));
+        return markets.findById(marketId).filter(m -> "ACTIVE".equals(m.getStatus()))
+                .orElseThrow(() -> new ResourceNotFoundException("Market not found", "MARKET_NOT_FOUND"));
+    }
+
+    private static String supportedCurrency(Market market) {
+        try {
+            return WalletService.currency(market.getDefaultCurrency());
+        } catch (IllegalArgumentException e) {
+            throw invalid(Map.of("marketId", "Bank accounts are not supported in this market yet"));
+        }
+    }
+
+    private PaymentInstrument bankMethod(Long methodId) {
+        return instruments.findById(methodId).filter(m -> PROVIDER.equals(m.getProvider()) && TYPE.equals(m.getType()))
+                .orElseThrow(() -> new ResourceNotFoundException("Bank account not found", "BANK_ACCOUNT_NOT_FOUND"));
+    }
+
+    /** Locks the owner first (same order as the user's own delete and withdrawal calls), then re-reads the method. */
+    private PaymentInstrument lockedBankMethod(Long methodId) {
+        PaymentInstrument peek = bankMethod(methodId);
+        users.lockById(peek.getUserId());
+        return bankMethod(methodId);
+    }
+
+    private BankAccountDetail detailOf(Long methodId) {
+        return details.findById(methodId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bank account not found", "BANK_ACCOUNT_NOT_FOUND"));
+    }
+
+    private void lockUser(Long id) {
+        users.lockById(id).filter(u -> "ACTIVE".equals(u.getStatus())).orElseThrow(() -> new ConflictException("Inactive account"));
+    }
+
+    private static InvalidFieldsException invalid(Map<String, String> errors) {
+        return new InvalidFieldsException("Check the highlighted bank account fields", INVALID, errors);
+    }
+}
