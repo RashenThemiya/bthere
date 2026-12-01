@@ -59,6 +59,10 @@ public class CustomerBookingService {
     // Optional (field-injected so existing constructors and tests stay unchanged).
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AutoCancelRules autoCancel;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.jobhub.repository.job.BookingRequestRepository bookingRequestLookup;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.jobhub.repository.provider.ServiceProviderTypeRepository serviceTypeLookup;
 
     @Transactional
     public BookingResponse create(Long userId, CreateBookingRequest request) {
@@ -634,7 +638,13 @@ public class CustomerBookingService {
                 job.getPlatformFeePercentage(),job.getPlatformFee(),job.getProviderEarnings(),
                 times.actualStartedAt(), times.actualFinishedAt(), times.completionConfirmedAt(),
                 market.marketId(), market.marketTimezone(), market.startUtc(), market.endUtc(),
-                auto.autoCancelAt(), auto.autoCancelHold(), auto.cancellation());
+                auto.autoCancelAt(), auto.autoCancelHold(), auto.cancellation(),
+                bookingRequestLookup == null ? null : bookingRequestLookup.findByJobId(job.getJobId())
+                        .map(com.jobhub.entity.job.BookingRequest::getRequestId).orElse(null),
+                serviceTypeLookup == null || job.getServiceProviderTypeId() == null ? null
+                        : serviceTypeLookup.findById(job.getServiceProviderTypeId()).map(t -> t.getName()).orElse(null),
+                job.getServiceOptionId() == null ? null
+                        : optionRepository.findById(job.getServiceOptionId()).map(ServiceOption::getName).orElse(null));
     }
 
     static String resolvePaymentMethod(ServiceOption option, String requestedMethod) {

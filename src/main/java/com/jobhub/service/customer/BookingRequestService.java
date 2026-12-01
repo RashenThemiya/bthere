@@ -333,7 +333,9 @@ public class BookingRequestService {
     public BookingResponse providerBooking(Long userId,Long jobId) {
         var request=requests.findByJobId(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
         var job=jobs.findById(request.getJobId()).orElseThrow();
-        if(!providerId(userId).equals(job.getAssignedServiceProviderId())) throw new ResourceNotFoundException("Booking not found");
+        // Read-only: the assigned provider or an active team member (removed/declined/cancelled members get 404).
+        // START, completion and payment actions keep their own assigned-provider checks.
+        if(!jobs.providerCanView(jobId,providerId(userId),RatingService.INACTIVE_ASSIGNMENTS)) throw new ResourceNotFoundException("Booking not found");
         return bookings.dispatchResponse(job);
     }
     @Transactional

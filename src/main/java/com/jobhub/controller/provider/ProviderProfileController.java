@@ -37,4 +37,13 @@ public class ProviderProfileController {
     ) {
         return ResponseEntity.ok(providerProfileService.upsert(user.id(), request));
     }
+
+    /** Availability only; other profile fields are not sent or changed. */
+    @PutMapping("/availability")
+    public com.jobhub.dto.provider.ProviderAvailabilityStatusApi.Response availability(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody com.jobhub.dto.provider.ProviderAvailabilityStatusApi.Request request
+    ) {
+        return providerProfileService.updateAvailability(user.id(), request.availabilityStatus());
+    }
 }

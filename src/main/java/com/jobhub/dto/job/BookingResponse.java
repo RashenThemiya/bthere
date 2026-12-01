@@ -58,5 +58,11 @@ public record BookingResponse(
         /** Null, PROVIDER_ARRIVED or START_CODE_TRIED: auto-cancel waits for the end of the service window. */
         String autoCancelHold,
         /** Who cancelled, why and the refund; null unless the booking is CANCELLED. */
-        CancellationApi.CancellationSummary cancellation
+        CancellationApi.CancellationSummary cancellation,
+        /** Booking request that created this job; null for legacy direct bookings. */
+        Long requestId,
+        /** Main service (service type) name. */
+        String serviceName,
+        /** Service option display name; never replaced by the service name. */
+        String optionName
 ) {}

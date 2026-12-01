@@ -45,11 +45,35 @@ public class ProviderProfileService {
         provider.setProfilePhoto(optional(request.profilePhoto()));
         provider.setBio(optional(request.bio()));
         provider.setAvailabilityStatus(request.availabilityStatus());
-        provider.setStatus("ACTIVE");
+        // Only a new profile starts ACTIVE; saving the profile must not lift a suspension (admin reactivates).
+        if (provider.getStatus() == null) provider.setStatus("ACTIVE");
         provider = serviceProviderRepository.save(provider);
         replaceMarket(provider.getServiceProviderId(), request.marketId());
         approvalService.refreshProviderApprovals(provider.getServiceProviderId());
         return toResponse(provider);
+    }
+
+    /**
+     * Updates only availabilityStatus. A provider whose account is not ACTIVE (e.g. SUSPENDED) may go
+     * UNAVAILABLE or OFFLINE but cannot become AVAILABLE. Account (user) INACTIVE/SUSPENDED is rejected by auth.
+     */
+    @Transactional
+    public com.jobhub.dto.provider.ProviderAvailabilityStatusApi.Response updateAvailability(
+            Long userId, String availabilityStatus) {
+        ServiceProvider provider = findByUserId(userId);
+        String value = availabilityStatus.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("AVAILABLE", "UNAVAILABLE", "OFFLINE").contains(value)) {
+            throw new IllegalArgumentException("Availability status must be AVAILABLE, UNAVAILABLE or OFFLINE");
+        }
+        if ("AVAILABLE".equals(value) && !"ACTIVE".equals(provider.getStatus())) {
+            throw new com.jobhub.exception.ConflictException("SUSPENDED".equals(provider.getStatus())
+                    ? "Your provider account is suspended; contact support"
+                    : "Your provider account is not active");
+        }
+        provider.setAvailabilityStatus(value);
+        provider = serviceProviderRepository.save(provider);
+        return new com.jobhub.dto.provider.ProviderAvailabilityStatusApi.Response(
+                provider.getServiceProviderId(), provider.getAvailabilityStatus(), provider.getStatus());
     }
 
     @Transactional

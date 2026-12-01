@@ -12,5 +12,8 @@ public record ProviderServiceOptionResponse(
         String verificationStatus,
         Long reviewedBy,
         LocalDateTime reviewedAt,
-        String reviewNote
+        String reviewNote,
+        // The option's own admin-configured icon (canonical for shared options); null when not set.
+        // Never falls back to the parent service icon.
+        ServiceMediaPayload icon
 ) {}

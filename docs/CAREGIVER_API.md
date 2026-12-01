@@ -99,6 +99,47 @@ and `LIVE_IN_CARE`.
 New selections enter `PENDING` verification. Deselecting an option removes the
 provider's ability to receive jobs for that option.
 
+Each registered option includes a nullable `icon`: the icon the admin configured on
+that service option (for a shared option, its single canonical icon). It is `null`
+when the option has no icon; the parent service icon is never substituted. Legacy
+`http://` icon URLs are returned as `https://`.
+
+```json
+[
+  {
+    "providerOptionId": 101,
+    "optionId": 12,
+    "code": "HOME_CARE",
+    "name": "Home care",
+    "providerStatus": "ACTIVE",
+    "adminStatus": "APPROVED",
+    "verificationStatus": "APPROVED",
+    "reviewedBy": 1,
+    "reviewedAt": "2026-11-20T09:15:00",
+    "reviewNote": null,
+    "icon": {
+      "key": "service-icons/3f2a9c1e-home-care.png",
+      "url": "https://jobhube.s3.eu-north-1.amazonaws.com/service-icons/3f2a9c1e-home-care.png",
+      "altText": "Home care",
+      "displayOrder": 0
+    }
+  },
+  {
+    "providerOptionId": 102,
+    "optionId": 14,
+    "code": "OVERNIGHT_CARE",
+    "name": "Overnight care",
+    "providerStatus": "ACTIVE",
+    "adminStatus": "PENDING",
+    "verificationStatus": "PENDING",
+    "reviewedBy": null,
+    "reviewedAt": null,
+    "reviewNote": null,
+    "icon": null
+  }
+]
+```
+
 ## Option verification
 
 - `GET /api/v1/admin/provider-service-options?status=PENDING&page=0&size=20`

@@ -68,6 +68,37 @@ public interface JobRepository extends JpaRepository<Job, Long>, org.springframe
                                       @Param("inactiveAssignments") Collection<String> inactiveAssignments,
                                       org.springframework.data.domain.Pageable pageable);
 
+    /**
+     * Provider booking recovery list: primary provider or active team member (inactive assignments excluded),
+     * newest job first, keyset-paged by jobId (beforeJobId = Long.MAX_VALUE for the first page).
+     */
+    @Query("""
+            select j from Job j
+            where j.jobStatus in :statuses and j.jobId < :beforeJobId
+              and (j.assignedServiceProviderId = :providerId
+                   or exists (select a.jobProviderAssignmentId from JobProviderAssignment a
+                              where a.jobId = j.jobId and a.serviceProviderId = :providerId
+                                and (a.status is null or a.status not in :inactiveAssignments)))
+            order by j.jobId desc
+            """)
+    List<Job> findProviderBookings(@Param("providerId") Long providerId,
+                                   @Param("statuses") Collection<String> statuses,
+                                   @Param("inactiveAssignments") Collection<String> inactiveAssignments,
+                                   @Param("beforeJobId") Long beforeJobId,
+                                   org.springframework.data.domain.Pageable pageable);
+
+    /** Same access rule as {@link #findProviderBookings}, for one booking. */
+    @Query("""
+            select case when count(j) > 0 then true else false end from Job j
+            where j.jobId = :jobId
+              and (j.assignedServiceProviderId = :providerId
+                   or exists (select a.jobProviderAssignmentId from JobProviderAssignment a
+                              where a.jobId = j.jobId and a.serviceProviderId = :providerId
+                                and (a.status is null or a.status not in :inactiveAssignments)))
+            """)
+    boolean providerCanView(@Param("jobId") Long jobId, @Param("providerId") Long providerId,
+                            @Param("inactiveAssignments") Collection<String> inactiveAssignments);
+
     long countBySchedulingModel(String schedulingModel);
     long countByFulfillmentModel(String fulfillmentModel);
 

@@ -461,6 +461,17 @@ public class ServiceOptionService {
         return new ProviderServiceOptionResponse(item.getProviderOptionId(), item.getOptionId(),
                 option == null ? null : option.getCode(), option == null ? null : option.getName(),
                 item.getProviderStatus(), item.getAdminStatus(), item.getVerificationStatus(),
-                item.getReviewedBy(), item.getReviewedAt(), item.getReviewNote());
+                item.getReviewedBy(), item.getReviewedAt(), item.getReviewNote(),
+                option == null ? null : httpsIcon(ServiceContentSupport.icon(option.getMedia())));
+    }
+
+    /** Mobile clients only load HTTPS images; upgrade legacy http:// icon URLs. */
+    private static ServiceMediaPayload httpsIcon(ServiceMediaPayload icon) {
+        if (icon == null || icon.url() == null
+                || !icon.url().regionMatches(true, 0, "http://", 0, 7)) {
+            return icon;
+        }
+        return new ServiceMediaPayload(icon.key(), "https://" + icon.url().substring(7),
+                icon.altText(), icon.displayOrder());
     }
 }
