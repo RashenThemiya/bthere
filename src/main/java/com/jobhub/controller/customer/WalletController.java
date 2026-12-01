@@ -20,6 +20,7 @@ public class WalletController {
     private final WalletService wallets;
     private final com.jobhub.service.finance.GatewayService gateway;
     private final com.jobhub.service.finance.BankAccountService bankAccounts;
+    private final com.jobhub.service.finance.WalletActivityService activity;
     @GetMapping("/wallet-capabilities")
     public Capabilities capabilities() { return gateway.settings().capabilities(); }
     @GetMapping("/payment-settings")
@@ -40,6 +41,14 @@ public class WalletController {
     public Page<Entry> history(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable String currency,
             @RequestParam(defaultValue="0") @Min(0) int page, @RequestParam(defaultValue="20") @Min(1) @Max(100) int size) {
         return wallets.history(user.id(), currency, PageRequest.of(page, size));
+    }
+    /** Unified wallet activity (payments, earnings, penalties). See docs/WALLET_ACTIVITY_API.md. */
+    @GetMapping("/wallets/{currency}/activity")
+    public com.jobhub.dto.customer.WalletActivityApi.Page activity(@AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String currency, @RequestParam(required=false) List<String> status,
+            @RequestParam(required=false) List<String> type, @RequestParam(required=false) Integer limit,
+            @RequestParam(required=false) String cursor) {
+        return activity.list(user.id(),currency,status,type,limit,cursor);
     }
     @GetMapping("/wallets/{currency}/reconciliation")
     public Reconciliation reconcile(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable String currency) {
