@@ -87,6 +87,28 @@ public interface JobRepository extends JpaRepository<Job, Long>, org.springframe
                                    @Param("beforeJobId") Long beforeJobId,
                                    org.springframework.data.domain.Pageable pageable);
 
+    /**
+     * {@link #findProviderBookings} restricted to bookings whose market-local start is in
+     * [startFrom, startBefore). Job.startDatetime is stored market-local, so no timezone conversion is needed.
+     */
+    @Query("""
+            select j from Job j
+            where j.jobStatus in :statuses and j.jobId < :beforeJobId
+              and j.startDatetime >= :startFrom and j.startDatetime < :startBefore
+              and (j.assignedServiceProviderId = :providerId
+                   or exists (select a.jobProviderAssignmentId from JobProviderAssignment a
+                              where a.jobId = j.jobId and a.serviceProviderId = :providerId
+                                and (a.status is null or a.status not in :inactiveAssignments)))
+            order by j.jobId desc
+            """)
+    List<Job> findProviderBookingsStartingBetween(@Param("providerId") Long providerId,
+                                                  @Param("statuses") Collection<String> statuses,
+                                                  @Param("inactiveAssignments") Collection<String> inactiveAssignments,
+                                                  @Param("beforeJobId") Long beforeJobId,
+                                                  @Param("startFrom") LocalDateTime startFrom,
+                                                  @Param("startBefore") LocalDateTime startBefore,
+                                                  org.springframework.data.domain.Pageable pageable);
+
     /** Same access rule as {@link #findProviderBookings}, for one booking. */
     @Query("""
             select case when count(j) > 0 then true else false end from Job j

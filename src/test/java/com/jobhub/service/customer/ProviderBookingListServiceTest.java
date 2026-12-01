@@ -1,5 +1,6 @@
 package com.jobhub.service.customer;
 
+import com.jobhub.dto.job.ProviderBookingListApi;
 import com.jobhub.entity.job.BookingDispatchEvent;
 import com.jobhub.entity.job.BookingRequest;
 import com.jobhub.entity.job.Job;
@@ -10,7 +11,10 @@ import com.jobhub.entity.provider.ServiceProviderType;
 import com.jobhub.exception.ResourceNotFoundException;
 import com.jobhub.repository.job.BookingDispatchEventRepository;
 import com.jobhub.repository.job.BookingRequestRepository;
+import com.jobhub.repository.job.JobCustomFieldAnswerRepository;
 import com.jobhub.repository.job.JobRepository;
+import com.jobhub.entity.job.JobCustomFieldAnswer;
+import com.jobhub.exception.InvalidInputException;
 import com.jobhub.repository.market.MarketRepository;
 import com.jobhub.repository.provider.ServiceOptionRepository;
 import com.jobhub.repository.provider.ServiceProviderRepository;
@@ -34,6 +38,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -46,6 +52,7 @@ class ProviderBookingListServiceTest {
     @Mock ServiceOptionRepository options;
     @Mock ServiceProviderTypeRepository serviceTypes;
     @Mock MarketRepository markets;
+    @Mock JobCustomFieldAnswerRepository answers;
     @InjectMocks ProviderBookingListService service;
 
     @Test
@@ -116,6 +123,75 @@ class ProviderBookingListServiceTest {
         when(providers.findByUserId(10L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.list(10L, null, null, null, null)).isInstanceOf(ResourceNotFoundException.class);
         verifyNoInteractions(jobs);
+    }
+
+    @Test
+    void cardsCarryHospitalNameFromOneBatchedAnswerQuery() {
+        provider();
+        when(events.findTopByUserIdOrderByEventIdDesc(9L)).thenReturn(Optional.empty());
+        Job a = job(503L, 5L, "CONFIRMED");
+        Job b = job(502L, 5L, "CONFIRMED");
+        Job c = job(501L, 5L, "CONFIRMED");
+        when(jobs.findProviderBookings(eq(5L), eq(ProviderBookingListService.ACTIVE), any(), eq(Long.MAX_VALUE), any()))
+                .thenReturn(List.of(a, b, c));
+        when(answers.findAllByJobIdInAndFieldCode(List.of(503L, 502L, 501L), "CG_HOSPITAL_NAME"))
+                .thenReturn(List.of(answer(503L, "\" Colombo General Hospital \""), answer(502L, "\"  \""), answer(501L, "42")));
+
+        var page = service.list(9L, null, null, 10, null);
+
+        assertThat(page.scheduledDate()).isNull();
+        assertThat(page.items()).extracting(ProviderBookingListApi.Card::hospitalName)
+                .containsExactly("Colombo General Hospital", null, null);
+        verify(answers).findAllByJobIdInAndFieldCode(any(), any());
+    }
+
+    @Test
+    void scheduledDateFiltersInQueryAndBindsCursorToFilters() {
+        provider();
+        when(events.findTopByUserIdOrderByEventIdDesc(9L)).thenReturn(Optional.empty());
+        var from = LocalDateTime.of(2026, 12, 2, 0, 0);
+        var to = LocalDateTime.of(2026, 12, 3, 0, 0);
+        when(jobs.findProviderBookingsStartingBetween(eq(5L), eq(ProviderBookingListService.ALL), any(), eq(Long.MAX_VALUE),
+                eq(from), eq(to), eq(PageRequest.of(0, 2)))).thenReturn(List.of(job(503L, 5L, "CONFIRMED"), job(502L, 5L, "COMPLETED")));
+
+        var first = service.list(9L, "ALL", null, 1, null, "2026-12-02");
+
+        assertThat(first.scheduledDate()).isEqualTo(java.time.LocalDate.of(2026, 12, 2));
+        assertThat(first.items()).extracting(ProviderBookingListApi.Card::jobId).containsExactly(503L);
+        String next = first.nextCursor();
+        assertThat(next).startsWith("d1.");
+
+        when(jobs.findProviderBookingsStartingBetween(eq(5L), eq(ProviderBookingListService.ALL), any(), eq(503L),
+                eq(from), eq(to), any())).thenReturn(List.of());
+        assertThat(service.list(9L, "all", null, 1, next, "2026-12-02").items()).isEmpty();
+
+        assertThatThrownBy(() -> service.list(9L, "ALL", null, 1, next, "2026-12-03"))
+                .isInstanceOf(InvalidInputException.class).hasMessageContaining("different scheduledDate, scope or status");
+        assertThatThrownBy(() -> service.list(9L, "HISTORY", null, 1, next, "2026-12-02"))
+                .isInstanceOf(InvalidInputException.class).hasMessageContaining("different scheduledDate, scope or status");
+        assertThatThrownBy(() -> service.list(9L, "ALL", null, 1, next, null))
+                .isInstanceOf(InvalidInputException.class).hasMessageContaining("scheduledDate-filtered list");
+        assertThatThrownBy(() -> service.list(9L, "ALL", null, 1, "503", "2026-12-02"))
+                .isInstanceOf(InvalidInputException.class).hasMessageContaining("without scheduledDate");
+        assertThatThrownBy(() -> service.list(9L, "ALL", null, 1, "d1.%%%", "2026-12-02")).hasMessage("Invalid cursor");
+        verify(jobs, never()).findProviderBookings(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsInvalidScheduledDate() {
+        provider();
+        for (String bad : List.of("2026-02-30", "2026-2-3", "02/12/2026", "2026-12-01T00:00")) {
+            assertThatThrownBy(() -> service.list(9L, "ALL", null, null, null, bad))
+                    .isInstanceOf(InvalidInputException.class)
+                    .hasMessage("scheduledDate must be a valid date in YYYY-MM-DD format");
+        }
+        verifyNoInteractions(jobs);
+    }
+
+    private static JobCustomFieldAnswer answer(Long jobId, String json) {
+        JobCustomFieldAnswer a = new JobCustomFieldAnswer();
+        a.setJobId(jobId); a.setFieldCode("CG_HOSPITAL_NAME"); a.setValueJson(json);
+        return a;
     }
 
     private void provider() {

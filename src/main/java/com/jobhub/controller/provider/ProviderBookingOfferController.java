@@ -16,7 +16,8 @@ import java.util.List;
 public class ProviderBookingOfferController {
     private final BookingRequestService service;
     @GetMapping("/booking-offers")
-    public List<Offer> offers(@AuthenticationPrincipal AuthenticatedUser user){return service.providerOffers(user.id());}
+    public List<Offer> offers(@AuthenticationPrincipal AuthenticatedUser user,
+                              @RequestParam(required=false) String scheduledDate){return service.providerOffers(user.id(),scheduledDate);}
     @GetMapping("/bookings/{jobId}")
     public com.jobhub.dto.job.BookingResponse booking(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long jobId){return service.providerBooking(user.id(),jobId);}
     @PostMapping("/booking-offers/{offerId}/accept")

@@ -24,6 +24,7 @@ reads never create, accept, pay for or change a booking.
 | `status` | all of the scope | Optional job-status filter inside the scope. Repeat it or comma-separate it: `status=CONFIRMED&status=IN_PROGRESS` or `status=CONFIRMED,IN_PROGRESS`. A status outside the scope is a 400. |
 | `limit` | `50` | 1 to 100 |
 | `cursor` | none | `nextCursor` from the previous page. Opaque: send it back unchanged. |
+| `scheduledDate` | none | Optional `YYYY-MM-DD`. Only bookings whose **market-local** start date is this date. Applied in the query, before `limit`/`cursor`. See [PROVIDER_REQUESTS_DATE_FILTER_API.md](PROVIDER_REQUESTS_DATE_FILTER_API.md). |
 
 ### Scopes (job `status`)
 
@@ -59,6 +60,7 @@ so load every `ACTIVE` page before rendering a full replacement.
 ```json
 {
   "scope": "ACTIVE",
+  "scheduledDate": null,
   "items": [
     {
       "jobId": 503,
@@ -73,6 +75,7 @@ so load every `ACTIVE` page before rendering a full replacement.
       "serviceName": "Caregiver",
       "optionId": 12,
       "optionName": "Home care",
+      "hospitalName": null,
       "deliveryMode": "PROVIDER_TO_CUSTOMER",
       "schedulingModel": "TIME_BASED",
       "fulfillmentModel": "ONE_TO_ONE",
@@ -118,6 +121,9 @@ Field notes:
   it is the whole booking's net. Each member's share is decided when the booking is settled.
 - `startDatetime` and `expectedEndDatetime` are market-local times in `marketTimezone`. The `*Utc` fields and
   `actual*` / `completionConfirmedAt` are UTC instants.
+- `hospitalName` is the booking's `CG_HOSPITAL_NAME` answer (trimmed), or `null` when the booking has no such
+  non-blank text answer. All hospital names of a page are read in one query.
+- `scheduledDate` echoes the date filter, or is `null` when the list is not date-filtered.
 - `eventCursor` is the newest booking-event id for this user, read before the list was built (see §3).
 - Each card carries everything Home needs, so a refresh is one list call, not one detail call per booking.
 
@@ -126,6 +132,8 @@ Field notes:
 | Status | When |
 |---|---|
 | 400 | Unknown `scope`; a `status` outside the scope; `limit` not 1–100; malformed `cursor` |
+| 400 `code: INVALID_SCHEDULED_DATE` | `scheduledDate` is not a real `YYYY-MM-DD` date |
+| 400 `code: CURSOR_FILTER_MISMATCH` | `cursor` was issued for different `scheduledDate`/`scope`/`status` filters |
 | 401 | Missing/expired token, or the user account is `INACTIVE`/`SUSPENDED` |
 | 403 | Token is not a `SERVICE_PROVIDER` |
 | 404 | `Service provider profile has not been completed` |

@@ -45,6 +45,7 @@ public class BookingRequestService {
     private final com.jobhub.payments.PaymentGateway paymentGateway;
     private final com.jobhub.repository.finance.PaymentInstrumentRepository instruments;
     private final LiveTrackingService tracking;
+    private final ServiceCustomFieldRepository customFields;
     /** After the first failed payment attempt the customer gets one fresh retry window; later failures never reset it. */
     static final Duration PAYMENT_RETRY_WINDOW=Duration.ofHours(1);
     // Optional collaborators (field-injected so existing constructors and tests stay unchanged).
@@ -249,22 +250,59 @@ public class BookingRequestService {
     @Transactional
     public View get(Long userId,Long id) { var r=owned(userId,id); tick(r); return view(r); }
     @Transactional
-    public List<Offer> providerOffers(Long userId) {
+    public List<Offer> providerOffers(Long userId) {return providerOffers(userId,null);}
+    /**
+     * Live offers for this provider. scheduledDate (YYYY-MM-DD, optional) keeps only offers whose market-local
+     * requested start (pickup time for a ride) falls on that date.
+     */
+    @Transactional
+    public List<Offer> providerOffers(Long userId,String scheduledDate) {
+        var date=BookingSummaryFields.scheduledDate(scheduledDate);
         Long providerId=providerId(userId);
-        var result=new ArrayList<Offer>();
-        var marketLookup=MarketTime.cached(id -> markets.findById(id));
+        record Live(BookingOffer offer,BookingRequest request,CreateBookingRequest booking) {}
+        var live=new ArrayList<Live>();
         for(var offer:offers.findAllByProviderIdAndStatusOrderByOfferIdAsc(providerId,"PENDING")) {
             var r=locked(offer.getRequestId()); tick(r);
             if(!"MATCHING".equals(r.getStatus()) || !"PENDING".equals(offer.getStatus()) || !Instant.now().isBefore(offer.getExpiresAt())) continue;
             var b=read(r.getPayloadJson(),Create.class).booking();
+            if(date!=null && !BookingSummaryFields.startsOn(b.startDatetime()!=null?b.startDatetime():b.requestedPickupTime(),date)) continue;
+            live.add(new Live(offer,r,b));
+        }
+        var hospitalFieldIds=hospitalFieldIds(live.stream().map(Live::booking).toList());
+        var result=new ArrayList<Offer>();
+        var marketLookup=MarketTime.cached(id -> markets.findById(id));
+        for(var l:live) {
+            var offer=l.offer(); var r=l.request(); var b=l.booking();
             var market=MarketTime.of(r.getMarketId(),b.startDatetime(),b.expectedEndDatetime(),marketLookup);
             var pickup=MarketTime.of(r.getMarketId(),b.requestedPickupTime(),null,marketLookup).startUtc();
             result.add(new Offer(offer.getOfferId(),r.getRequestId(),offer.getStatus(),offer.getExpiresAt(),b.serviceTypeId(),b.optionId(),
                     b.deliveryMode(),b.startDatetime(),b.expectedEndDatetime(),b.requestedPickupTime(),offer.getProviderLocationId(),offeredAmount(offer,r),offeredCurrency(offer,r),
                     b.pickup(),b.destination(),b.meetingPoint(),offeredPercentage(offer,r),offeredFee(offer,r),offeredNet(offer,r),
-                    market.marketId(),market.marketTimezone(),market.startUtc(),market.endUtc(),pickup));
+                    market.marketId(),market.marketTimezone(),market.startUtc(),market.endUtc(),pickup,
+                    hospitalName(b,hospitalFieldIds)));
         }
         return result;
+    }
+    /** Answered field ids that are CG_HOSPITAL_NAME, resolved with one query for all listed offers. */
+    private Set<Long> hospitalFieldIds(List<CreateBookingRequest> bookings) {
+        var answered=new HashSet<Long>();
+        for(var b:bookings) if(b.answers()!=null) b.answers().forEach(a -> {if(a!=null && a.fieldId()!=null) answered.add(a.fieldId());});
+        if(answered.isEmpty()) return Set.of();
+        var ids=new HashSet<Long>();
+        customFields.findAllByFieldIdIn(answered).forEach(f -> {
+            if(BookingSummaryFields.HOSPITAL_NAME_FIELD.equalsIgnoreCase(f.getCode())) ids.add(f.getFieldId());
+        });
+        return ids;
+    }
+    private static String hospitalName(CreateBookingRequest b,Set<Long> hospitalFieldIds) {
+        if(b.answers()==null || hospitalFieldIds.isEmpty()) return null;
+        for(var a:b.answers()) {
+            if(a!=null && hospitalFieldIds.contains(a.fieldId())) {
+                var name=BookingSummaryFields.hospitalName(a.value());
+                if(name!=null) return name;
+            }
+        }
+        return null;
     }
     @Transactional
     public View accept(Long userId,Long offerId) {

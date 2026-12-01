@@ -89,6 +89,6 @@ class GroupedOfferConcurrencyTest {
             mock(CustomerDiscoveryService.class),bookings,mock(com.jobhub.payments.PayHereBookingCheckout.class),mock(BookingCodeCipher.class),
             new ObjectMapper().findAndRegisterModules(),mock(com.jobhub.service.audit.AuditService.class),mock(com.jobhub.service.finance.WalletService.class),
             mock(com.jobhub.payments.PaymentGateway.class),mock(com.jobhub.repository.finance.PaymentInstrumentRepository.class),
-            mock(LiveTrackingService.class));
+            mock(LiveTrackingService.class),mock(com.jobhub.repository.provider.ServiceCustomFieldRepository.class));
     }
 }

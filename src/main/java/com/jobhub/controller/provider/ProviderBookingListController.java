@@ -26,7 +26,8 @@ public class ProviderBookingListController {
                                                 @RequestParam(required = false) String scope,
                                                 @RequestParam(required = false) List<String> status,
                                                 @RequestParam(required = false) Integer limit,
-                                                @RequestParam(required = false) String cursor) {
-        return service.list(user.id(), scope, status, limit, cursor);
+                                                @RequestParam(required = false) String cursor,
+                                                @RequestParam(required = false) String scheduledDate) {
+        return service.list(user.id(), scope, status, limit, cursor, scheduledDate);
     }
 }

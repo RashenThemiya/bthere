@@ -2,6 +2,7 @@ package com.jobhub.dto.job;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -11,6 +12,8 @@ public final class ProviderBookingListApi {
 
     public record Page(
             String scope,
+            /** Echo of the scheduledDate filter (market-local YYYY-MM-DD); null when the list is not date-filtered. */
+            LocalDate scheduledDate,
             List<Card> items,
             /** Pass as cursor for the next page; null when this is the last page. */
             String nextCursor,
@@ -39,6 +42,8 @@ public final class ProviderBookingListApi {
             String serviceName,
             Long optionId,
             String optionName,
+            /** Caregiver CG_HOSPITAL_NAME answer of this booking; null when not answered or not applicable. */
+            String hospitalName,
             String deliveryMode,
             String schedulingModel,
             String fulfillmentModel,

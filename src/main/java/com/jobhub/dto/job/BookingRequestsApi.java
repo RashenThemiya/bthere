@@ -52,7 +52,9 @@ public final class BookingRequestsApi {
                         CreateBookingRequest.MeetingPoint meetingPoint,
                         BigDecimal platformFeePercentage,BigDecimal platformFee,BigDecimal providerEarnings,
                         Long marketId,String marketTimezone,Instant startDatetimeUtc,Instant expectedEndDatetimeUtc,
-                        Instant requestedPickupTimeUtc) {}
+                        Instant requestedPickupTimeUtc,
+                        /** Caregiver CG_HOSPITAL_NAME answer; null when not answered or not applicable. */
+                        String hospitalName) {}
     public record Confirm(@NotBlank @Pattern(regexp="VISA|MASTER") String cardMethod,
                           @NotBlank @Size(max=100) String firstName,
                           @NotBlank @Size(max=100) String lastName,

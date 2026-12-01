@@ -75,6 +75,80 @@ class ProviderBookingListPersistenceTest {
         }
     }
 
+    @Test
+    void scheduledDateRangeAppliesBeforePagingAndHospitalAnswersLoadInOneQuery() {
+        try (var factory = new Configuration().addAnnotatedClass(Job.class).addAnnotatedClass(JobProviderAssignment.class)
+                .addAnnotatedClass(com.jobhub.entity.job.JobCustomFieldAnswer.class).addAnnotatedClass(com.jobhub.entity.job.BookingRequest.class)
+                .setPhysicalNamingStrategy(new CamelCaseToUnderscoresNamingStrategy())
+                .setProperty("hibernate.connection.driver_class", "org.h2.Driver")
+                .setProperty("hibernate.connection.url", "jdbc:h2:mem:" + UUID.randomUUID())
+                .setProperty("hibernate.hbm2ddl.auto", "create-drop").buildSessionFactory();
+             var em = factory.createEntityManager()) {
+            em.getTransaction().begin();
+            long me = 5L;
+            var day = java.time.LocalDate.of(2026, 12, 1);
+            Job startOfDay = job(em, me, "CONFIRMED", day.atStartOfDay());
+            Job previousDayLate = job(em, me, "CONFIRMED", day.minusDays(1).atTime(23, 59, 59));
+            Job lateSameDay = job(em, me, "COMPLETED", day.atTime(23, 59, 59));
+            Job nextMidnight = job(em, me, "CONFIRMED", day.plusDays(1).atStartOfDay());
+            Job teamSameDay = job(em, 99L, "IN_PROGRESS", day.atTime(10, 0));
+            team(em, teamSameDay, me, "ASSIGNED");
+            Job otherSameDay = job(em, 77L, "CONFIRMED", day.atTime(11, 0));
+            Job noStart = job(em, me, "CONFIRMED", null);
+            answer(em, startOfDay, "CG_HOSPITAL_NAME", "\"Colombo General Hospital\"");
+            answer(em, startOfDay, "CG_WARD", "\"Ward 7\"");
+            answer(em, otherSameDay, "CG_HOSPITAL_NAME", "\"Other\"");
+            em.flush(); em.clear();
+
+            var jobs = new JpaRepositoryFactory(em).getRepository(JobRepository.class);
+            var answers = new JpaRepositoryFactory(em).getRepository(com.jobhub.repository.job.JobCustomFieldAnswerRepository.class);
+            var inactive = RatingService.INACTIVE_ASSIGNMENTS;
+            var from = day.atStartOfDay();
+            var to = day.plusDays(1).atStartOfDay();
+
+            assertThat(jobs.findProviderBookingsStartingBetween(me, ProviderBookingListService.ALL, inactive, Long.MAX_VALUE,
+                    from, to, PageRequest.of(0, 50))).extracting(Job::getJobId)
+                    .containsExactly(teamSameDay.getJobId(), lateSameDay.getJobId(), startOfDay.getJobId());
+            var first = jobs.findProviderBookingsStartingBetween(me, ProviderBookingListService.ALL, inactive, Long.MAX_VALUE,
+                    from, to, PageRequest.of(0, 1));
+            assertThat(first).extracting(Job::getJobId).containsExactly(teamSameDay.getJobId());
+            assertThat(jobs.findProviderBookingsStartingBetween(me, ProviderBookingListService.ALL, inactive,
+                    first.get(0).getJobId(), from, to, PageRequest.of(0, 5))).extracting(Job::getJobId)
+                    .containsExactly(lateSameDay.getJobId(), startOfDay.getJobId());
+            assertThat(jobs.findProviderBookingsStartingBetween(me, ProviderBookingListService.ACTIVE, inactive, Long.MAX_VALUE,
+                    from, to, PageRequest.of(0, 50))).extracting(Job::getJobId)
+                    .containsExactly(teamSameDay.getJobId(), startOfDay.getJobId());
+
+            assertThat(answers.findAllByJobIdInAndFieldCode(
+                    java.util.List.of(startOfDay.getJobId(), lateSameDay.getJobId()), "CG_HOSPITAL_NAME"))
+                    .extracting(com.jobhub.entity.job.JobCustomFieldAnswer::getValueJson)
+                    .containsExactly("\"Colombo General Hospital\"");
+            assertThat(previousDayLate.getJobId()).isNotNull();
+            assertThat(nextMidnight.getJobId()).isNotNull();
+            assertThat(noStart.getJobId()).isNotNull();
+            em.getTransaction().rollback();
+        }
+    }
+
+    private static Job job(jakarta.persistence.EntityManager em, Long assignedProviderId, String status,
+                           java.time.LocalDateTime start) {
+        Job job = new Job();
+        job.setAssignedServiceProviderId(assignedProviderId);
+        job.setJobStatus(status);
+        job.setStartDatetime(start);
+        em.persist(job);
+        return job;
+    }
+
+    private static void answer(jakarta.persistence.EntityManager em, Job job, String code, String json) {
+        var a = new com.jobhub.entity.job.JobCustomFieldAnswer();
+        a.setJobId(job.getJobId());
+        a.setFieldId(code.hashCode() & 0xffffL);
+        a.setFieldCode(code);
+        a.setValueJson(json);
+        em.persist(a);
+    }
+
     private static Job job(jakarta.persistence.EntityManager em, Long assignedProviderId, String status) {
         Job job = new Job();
         job.setAssignedServiceProviderId(assignedProviderId);

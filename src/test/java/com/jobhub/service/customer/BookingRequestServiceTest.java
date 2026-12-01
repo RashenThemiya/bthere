@@ -45,6 +45,7 @@ class BookingRequestServiceTest {
     @Mock com.jobhub.payments.PaymentGateway paymentGateway;
     @Mock com.jobhub.repository.finance.PaymentInstrumentRepository instruments;
     @Mock LiveTrackingService tracking;
+    @Mock ServiceCustomFieldRepository customFields;
     @Spy BookingCodeCipher codes=new BookingCodeCipher(Base64.getEncoder().encodeToString(new byte[32]));
     @Spy ObjectMapper mapper=new ObjectMapper().findAndRegisterModules();
     @InjectMocks BookingRequestService service;
@@ -184,6 +185,30 @@ class BookingRequestServiceTest {
         assertThat(service.setPolicy(12L,old).offerGroupSize()).isEqualTo(7);
         var updated=new Policy(false,120,30,120,600,new BigDecimal("50"),20);
         assertThat(service.setPolicy(12L,updated).offerGroupSize()).isEqualTo(20);
+    }
+    @Test void offersCarryHospitalNameAndFilterByMarketLocalStartDate() {
+        var mapper=new ObjectMapper();
+        var withHospital=new CreateBookingRequest(3L,12L,null,null,"ONLINE",start,start.plusHours(1),null,null,null,null,null,null,
+                List.of(new CreateBookingRequest.Answer(41L,mapper.getNodeFactory().textNode("  Colombo General Hospital ")),
+                        new CreateBookingRequest.Answer(42L,mapper.getNodeFactory().textNode("Ward 7"))),"CARD",null);
+        input=new Create(1L,withHospital,null,null,null,null,null);
+        candidates(1);create();
+        var hospital=new ServiceCustomField();hospital.setFieldId(41L);hospital.setCode("CG_HOSPITAL_NAME");
+        var ward=new ServiceCustomField();ward.setFieldId(42L);ward.setCode("CG_WARD");
+        when(customFields.findAllByFieldIdIn(Set.of(41L,42L))).thenReturn(List.of(hospital,ward));
+
+        var all=service.providerOffers(9L,null);
+        assertThat(all).singleElement().extracting(Offer::hospitalName).isEqualTo("Colombo General Hospital");
+        assertThat(service.providerOffers(9L,start.toLocalDate().toString())).hasSize(1);
+        assertThat(service.providerOffers(9L,start.toLocalDate().plusDays(1).toString())).isEmpty();
+        assertThatThrownBy(() -> service.providerOffers(9L,"2026-02-30")).isInstanceOf(InvalidInputException.class)
+                .hasMessageContaining("YYYY-MM-DD");
+        verify(customFields,times(2)).findAllByFieldIdIn(any());
+    }
+    @Test void offersWithoutHospitalAnswerReturnNullAndSkipFieldLookup() {
+        candidates(1);create();
+        assertThat(service.providerOffers(9L,null)).singleElement().extracting(Offer::hospitalName).isNull();
+        verifyNoInteractions(customFields);
     }
     void create(){service.create(5L,"key",input);}
     @Test void searchLongerRediscoversPrioritizesNewProvidersAndExcludesDeclines() {
