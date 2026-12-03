@@ -36,12 +36,22 @@ public class JwtService {
     }
 
     public String createAccessToken(User user, List<String> roles) {
+        return createAccessToken(user, roles, null);
+    }
+
+    /**
+     * {@code sessionId} is written as the {@code sid} claim. The auth filter rejects the token as soon as that
+     * session is revoked, so signing a device out takes effect immediately instead of at token expiry.
+     */
+    public String createAccessToken(User user, List<String> roles, Long sessionId) {
         Instant issuedAt = Instant.now();
 
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .subject(user.getUserId().toString())
                 .claim("username", user.getUsername())
-                .claim("roles", roles)
+                .claim("roles", roles);
+        if (sessionId != null) builder.claim("sid", sessionId);
+        return builder
                 .issuedAt(Date.from(issuedAt))
                 .expiration(Date.from(issuedAt.plusSeconds(accessTokenSeconds)))
                 .signWith(key)
@@ -50,6 +60,12 @@ public class JwtService {
 
     public Long extractUserId(String token) {
         return Long.valueOf(claims(token).getSubject());
+    }
+
+    /** The {@code sid} claim, or null for a token without one. */
+    public Long extractSessionId(String token) {
+        Object sid = claims(token).get("sid");
+        return sid == null ? null : Long.valueOf(sid.toString());
     }
 
     /** Expiry of a valid token; used to close long-lived WebSocket connections when their token runs out. */

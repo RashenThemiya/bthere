@@ -530,7 +530,7 @@ the new number. The current session stays valid.
 | Status | `detail` | When / what to do |
 |---|---|---|
 | `400` | `This email is already verified` / `This phone number is already verified` | Step 1 with the current, already verified address. |
-| `400` | `Verification code is invalid or expired` | Wrong, expired or used code, or too many attempts. Let the user retry or request a new code. |
+| `400` | `Verification code is invalid or expired` (`OTP_INVALID`), `Verification code has expired; request a new code` (`OTP_EXPIRED`), `Too many incorrect attempts; request a new code` (`OTP_ATTEMPTS_EXCEEDED`) | Wrong code with attempts left, expired/used/no pending code, or attempt limit reached. Every error in this table also carries a machine-readable `code` and, for field errors, an `errors` map; the full code list is in [PROVIDER_PERSONAL_INFO_API.md §1.6](PROVIDER_PERSONAL_INFO_API.md#16-errors-for-this-flow). |
 | `400` | `Current password is required` / `Current password is incorrect` | Password accounts only. A wrong password uses up one code attempt. |
 | `400` | field validation (`Email must be valid`, `Phone number must use international E.164 format`, `OTP must contain six digits`) | Fix the input. |
 | `409` | `Email is already registered` / `Phone number is already registered` | The address belongs to another account (checked at both steps). |

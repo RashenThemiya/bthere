@@ -6,6 +6,8 @@ import com.jobhub.entity.auth.User;
 import com.jobhub.entity.auth.UserAuthProvider;
 import com.jobhub.entity.auth.VerificationToken;
 import com.jobhub.exception.ConflictException;
+import com.jobhub.exception.InvalidFieldsException;
+import com.jobhub.exception.InvalidInputException;
 import com.jobhub.exception.TooManyRequestsException;
 import com.jobhub.repository.auth.UserAuthProviderRepository;
 import com.jobhub.repository.auth.UserRepository;
@@ -86,7 +88,8 @@ class ContactChangeServiceTest {
     @Test void wrongCodeCountsAnAttemptAndChangesNothing() {
         requestEmail("new@example.com");
         assertThatThrownBy(() -> service.verifyEmail(40L, new EmailVerifyRequest("new@example.com", "000000", "secret")))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage(ContactChangeService.INVALID_CODE);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage(ContactChangeService.INVALID_CODE)
+                .extracting("code").isEqualTo("OTP_INVALID");
         var saved = ArgumentCaptor.forClass(VerificationToken.class);
         verify(tokens).save(saved.capture());
         assertThat(saved.getValue().getAttemptCount()).isEqualTo(1);
@@ -96,14 +99,18 @@ class ContactChangeServiceTest {
     @Test void wrongPasswordUsesAnAttempt() {
         String otp = requestEmail("new@example.com");
         assertThatThrownBy(() -> service.verifyEmail(40L, new EmailVerifyRequest("new@example.com", otp, "nope")))
-                .hasMessage("Current password is incorrect");
+                .hasMessage("Current password is incorrect")
+                .isInstanceOfSatisfying(InvalidFieldsException.class, e -> {
+                    assertThat(e.getCode()).isEqualTo("CURRENT_PASSWORD_INCORRECT");
+                    assertThat(e.getErrors()).containsKey("currentPassword");
+                });
         assertThat(user.getEmail()).isEqualTo("old@example.com");
     }
 
     @Test void passwordRequiredOnlyForPasswordAccounts() {
         String otp = requestEmail("new@example.com");
         assertThatThrownBy(() -> service.verifyEmail(40L, new EmailVerifyRequest("new@example.com", otp, null)))
-                .hasMessage("Current password is required");
+                .hasMessage("Current password is required").extracting("code").isEqualTo("CURRENT_PASSWORD_REQUIRED");
         user.setPasswordHash(null);
         assertThat(service.verifyEmail(40L, new EmailVerifyRequest("new@example.com", otp, null)).email())
                 .isEqualTo("new@example.com");
@@ -114,8 +121,65 @@ class ContactChangeServiceTest {
         var t = tokens.findFirstByTypeAndUserIdAndDestinationAndUsedAtIsNullOrderByCreatedAtDesc("EMAIL_CHANGE", 40L, "new@example.com").get();
         t.setAttemptCount(5);
         assertThatThrownBy(() -> service.verifyEmail(40L, new EmailVerifyRequest("new@example.com", "123456", "secret")))
-                .hasMessage(ContactChangeService.INVALID_CODE);
+                .extracting("code").isEqualTo("OTP_ATTEMPTS_EXCEEDED");
         assertThat(t.getUsedAt()).isNotNull();
+
+        t.setUsedAt(null); t.setAttemptCount(0); t.setExpiresAt(LocalDateTime.now().minusSeconds(1));
+        assertThatThrownBy(() -> service.verifyEmail(40L, new EmailVerifyRequest("new@example.com", "123456", "secret")))
+                .hasMessage(ContactChangeService.EXPIRED_CODE).extracting("code").isEqualTo("OTP_EXPIRED");
+        assertThat(t.getUsedAt()).isNotNull();
+    }
+
+    @Test void lastWrongAttemptClosesTheCode() {
+        requestEmail("new@example.com");
+        var t = tokens.findFirstByTypeAndUserIdAndDestinationAndUsedAtIsNullOrderByCreatedAtDesc("EMAIL_CHANGE", 40L, "new@example.com").get();
+        t.setAttemptCount(4);
+        assertThatThrownBy(() -> service.verifyEmail(40L, new EmailVerifyRequest("new@example.com", "000000", "secret")))
+                .extracting("code").isEqualTo("OTP_ATTEMPTS_EXCEEDED");
+        assertThat(t.getAttemptCount()).isEqualTo(5);
+        assertThat(t.getUsedAt()).isNotNull();
+    }
+
+    @Test void noPendingCodeIsExpired() {
+        assertThatThrownBy(() -> service.verifyPhone(40L, new PhoneVerifyRequest("+94770000009", "123456", "secret")))
+                .isInstanceOfSatisfying(InvalidFieldsException.class, e -> {
+                    assertThat(e.getCode()).isEqualTo("OTP_EXPIRED");
+                    assertThat(e.getErrors()).containsKey("otp");
+                });
+    }
+
+    @Test void hourlyCapIs429WithCode() {
+        when(tokens.countByTypeAndUserIdAndCreatedAtAfter(eq("PHONE_CHANGE"), eq(40L), any())).thenReturn(5L);
+        when(tokens.findOldestCreatedAtSince(eq("PHONE_CHANGE"), eq(40L), any())).thenReturn(LocalDateTime.now().minusMinutes(50));
+        assertThatThrownBy(() -> service.requestPhoneCode(40L, "+94770000002"))
+                .isInstanceOfSatisfying(TooManyRequestsException.class, e -> {
+                    assertThat(e.getCode()).isEqualTo("OTP_HOURLY_LIMIT");
+                    assertThat(e.getRetryAfterSeconds()).isBetween(500L, 620L);
+                });
+        verifyNoInteractions(sms);
+    }
+
+    @Test void phoneTakenByAnotherAccountIsCoded409() {
+        when(users.existsByPhoneNumber("+94770000003")).thenReturn(true);
+        assertThatThrownBy(() -> service.requestPhoneCode(40L, "+94770000003"))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("PHONE_ALREADY_REGISTERED");
+        verifyNoInteractions(sms);
+    }
+
+    @Test void accountWithoutPhoneCanAddOne() {
+        user.setPhoneNumber(null); user.setPasswordHash(null);
+        service.requestPhoneCode(40L, "+94770000004");
+        var otp = ArgumentCaptor.forClass(String.class);
+        verify(sms).sendOtp(eq("+94770000004"), otp.capture(), eq(300L));
+        var saved = ArgumentCaptor.forClass(VerificationToken.class);
+        verify(tokens).saveAndFlush(saved.capture());
+        when(tokens.findFirstByTypeAndUserIdAndDestinationAndUsedAtIsNullOrderByCreatedAtDesc("PHONE_CHANGE", 40L, "+94770000004"))
+                .thenReturn(Optional.of(saved.getValue()));
+        when(authProviders.findAllByUserId(40L)).thenReturn(List.of());
+
+        var contacts = service.verifyPhone(40L, new PhoneVerifyRequest("+94770000004", otp.getValue(), null));
+        assertThat(contacts.phoneNumber()).isEqualTo("+94770000004");
+        assertThat(contacts.phoneVerified()).isTrue();
     }
 
     @Test void codeFromAnotherUserNeverMatches() {
@@ -126,7 +190,7 @@ class ContactChangeServiceTest {
         when(tokens.findFirstByTypeAndUserIdAndDestinationAndUsedAtIsNullOrderByCreatedAtDesc("EMAIL_CHANGE", 40L, "new@example.com"))
                 .thenReturn(Optional.of(foreign));
         assertThatThrownBy(() -> service.verifyEmail(40L, new EmailVerifyRequest("new@example.com", "123456", "secret")))
-                .hasMessage(ContactChangeService.INVALID_CODE);
+                .hasMessage(ContactChangeService.INVALID_CODE).extracting("code").isEqualTo("OTP_INVALID");
     }
 
     @Test void takenEmailIsConflictBeforeAndAfterCode() {
@@ -143,14 +207,15 @@ class ContactChangeServiceTest {
     }
 
     @Test void alreadyVerifiedEmailIsRejected() {
-        assertThatThrownBy(() -> service.requestEmailCode(40L, "OLD@example.com")).hasMessage("This email is already verified");
+        assertThatThrownBy(() -> service.requestEmailCode(40L, "OLD@example.com")).hasMessage("This email is already verified")
+                .isInstanceOf(InvalidInputException.class).extracting("code").isEqualTo("EMAIL_ALREADY_VERIFIED");
     }
 
     @Test void resendInsideCooldownIs429() {
         VerificationToken recent = new VerificationToken(); recent.setCreatedAt(LocalDateTime.now().minusSeconds(10));
         when(tokens.findFirstByTypeAndUserIdOrderByCreatedAtDesc("PHONE_CHANGE", 40L)).thenReturn(Optional.of(recent));
         assertThatThrownBy(() -> service.requestPhoneCode(40L, "+94770000002"))
-                .isInstanceOf(TooManyRequestsException.class);
+                .isInstanceOf(TooManyRequestsException.class).extracting("code").isEqualTo("OTP_RESEND_TOO_SOON");
         verifyNoInteractions(sms);
     }
 

@@ -62,6 +62,7 @@ class NotificationWebSocketIntegrationTest {
     @Autowired ObjectMapper mapper;
     @MockitoBean UserRepository users;
     @MockitoBean UserRoleRepository roles;
+    @MockitoBean com.jobhub.repository.auth.UserSessionRepository sessions;
     @MockitoBean NotificationRepository notifications;
     @MockitoBean NotificationService service;
 

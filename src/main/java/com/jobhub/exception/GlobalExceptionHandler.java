@@ -86,6 +86,13 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(AccountDeletionBlockedException.class)
+    public ProblemDetail handleDeletionBlocked(AccountDeletionBlockedException exception) {
+        ProblemDetail problem = handleConflict(exception);
+        problem.setProperty("blockers", exception.getBlockers());
+        return problem;
+    }
+
     @ExceptionHandler(ConflictException.class)
     public ProblemDetail handleConflict(ConflictException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
@@ -114,6 +121,7 @@ public class GlobalExceptionHandler {
                 "The request contains invalid fields"
         );
         problem.setTitle("Validation failed");
+        problem.setProperty("code", "VALIDATION_FAILED");
 
         Map<String, String> errors = new LinkedHashMap<>();
         exception.getBindingResult().getFieldErrors().forEach(error ->

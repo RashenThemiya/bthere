@@ -296,7 +296,7 @@ public class AuthenticationService {
         session.setExpiresAt(LocalDateTime.now().plusDays(refreshTokenDays));
         userSessionRepository.save(session);
 
-        return createTokenResponse(user, newRefreshToken);
+        return createTokenResponse(user, newRefreshToken, session.getSessionId());
     }
 
     @Transactional
@@ -376,17 +376,17 @@ public class AuthenticationService {
         session.setUserAgent(limit(httpRequest.getHeader("User-Agent"), 1024));
         session.setExpiresAt(LocalDateTime.now().plusDays(refreshTokenDays));
         session.setLastUsedAt(LocalDateTime.now());
-        userSessionRepository.save(session);
+        session = userSessionRepository.save(session);
 
         user.setLastLoginAt(LocalDateTime.now());
         userRepository.save(user);
 
-        return createTokenResponse(user, refreshToken);
+        return createTokenResponse(user, refreshToken, session == null ? null : session.getSessionId());
     }
 
-    private LoginResponse createTokenResponse(User user, String refreshToken) {
+    private LoginResponse createTokenResponse(User user, String refreshToken, Long sessionId) {
         List<String> roles = userRoleRepository.findActiveRoleNamesByUserId(user.getUserId());
-        String accessToken = jwtService.createAccessToken(user, roles);
+        String accessToken = jwtService.createAccessToken(user, roles, sessionId);
 
         CurrentUserResponse currentUser = new CurrentUserResponse(
                 user.getUserId(),

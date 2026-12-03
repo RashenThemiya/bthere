@@ -30,5 +30,7 @@ public class User extends AuditedEntity {
     private boolean phoneVerified;
     private String status;
     private LocalDateTime lastLoginAt;
+    /** Set when the user changes their password; null if never changed since this field was added. */
+    private LocalDateTime passwordChangedAt;
 }
 

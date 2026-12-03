@@ -37,4 +37,15 @@ public interface VerificationTokenRepository extends JpaRepository<VerificationT
             Long userId,
             String destination
     );
+
+    /** Contact change: codes sent to this user in a window (hourly cap). */
+    long countByTypeAndUserIdAndCreatedAtAfter(String type, Long userId, LocalDateTime createdAfter);
+
+    @org.springframework.data.jpa.repository.Query("""
+            select min(t.createdAt) from VerificationToken t
+            where t.type = :type and t.userId = :userId and t.createdAt > :since
+            """)
+    LocalDateTime findOldestCreatedAtSince(@org.springframework.data.repository.query.Param("type") String type,
+                                           @org.springframework.data.repository.query.Param("userId") Long userId,
+                                           @org.springframework.data.repository.query.Param("since") LocalDateTime since);
 }

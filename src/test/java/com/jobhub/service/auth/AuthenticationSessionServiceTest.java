@@ -78,7 +78,7 @@ class AuthenticationSessionServiceTest {
         when(refreshTokenService.hash("new-token")).thenReturn("new-hash");
         when(userRoleRepository.findActiveRoleNamesByUserId(4L))
                 .thenReturn(List.of("CUSTOMER"));
-        when(jwtService.createAccessToken(user, List.of("CUSTOMER")))
+        when(jwtService.createAccessToken(user, List.of("CUSTOMER"), 20L))
                 .thenReturn("new-access-token");
         when(jwtService.getAccessTokenSeconds()).thenReturn(900L);
         when(httpRequest.getRemoteAddr()).thenReturn("127.0.0.1");

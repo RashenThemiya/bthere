@@ -24,6 +24,7 @@ public class ProviderProfileService {
     private final ServiceProviderMarketRepository providerMarketRepository;
     private final MarketRepository marketRepository;
     private final ProviderServiceApprovalService approvalService;
+    private final com.jobhub.repository.account.AccountDeletionRequestRepository deletionRequests;
 
     @Transactional(readOnly = true)
     public ProviderProfileResponse get(Long userId) {
@@ -44,7 +45,8 @@ public class ProviderProfileService {
         provider.setGender(request.gender().trim());
         provider.setProfilePhoto(optional(request.profilePhoto()));
         provider.setBio(optional(request.bio()));
-        provider.setAvailabilityStatus(request.availabilityStatus());
+        // While account deletion is pending the provider stays UNAVAILABLE so matching skips them.
+        provider.setAvailabilityStatus(deletionPending(userId) ? "UNAVAILABLE" : request.availabilityStatus());
         // Only a new profile starts ACTIVE; saving the profile must not lift a suspension (admin reactivates).
         if (provider.getStatus() == null) provider.setStatus("ACTIVE");
         provider = serviceProviderRepository.save(provider);
@@ -64,6 +66,11 @@ public class ProviderProfileService {
         String value = availabilityStatus.trim().toUpperCase(java.util.Locale.ROOT);
         if (!java.util.Set.of("AVAILABLE", "UNAVAILABLE", "OFFLINE").contains(value)) {
             throw new IllegalArgumentException("Availability status must be AVAILABLE, UNAVAILABLE or OFFLINE");
+        }
+        if (!"UNAVAILABLE".equals(value) && deletionPending(userId)) {
+            throw new com.jobhub.exception.ConflictException(
+                    "Your account is scheduled for deletion; cancel the deletion request to take bookings again",
+                    "ACCOUNT_DELETION_PENDING");
         }
         if ("AVAILABLE".equals(value) && !"ACTIVE".equals(provider.getStatus())) {
             throw new com.jobhub.exception.ConflictException("SUSPENDED".equals(provider.getStatus())
@@ -146,6 +153,10 @@ public class ProviderProfileService {
         assignment.setMarketId(marketId);
         assignment.setStatus("ACTIVE");
         providerMarketRepository.save(assignment);
+    }
+
+    private boolean deletionPending(Long userId) {
+        return deletionRequests.existsByUserIdAndStatus(userId, "PENDING");
     }
 
     private boolean isBlank(String value) {

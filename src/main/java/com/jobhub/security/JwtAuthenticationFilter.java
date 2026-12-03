@@ -30,6 +30,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
+    private final com.jobhub.repository.auth.UserSessionRepository userSessionRepository;
 
     @Override
     protected void doFilterInternal(
@@ -46,12 +47,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         try {
             Long userId = jwtService.extractUserId(token);
+            Long sessionId = jwtService.extractSessionId(token);
             if (isWebSocket(request)) {
                 request.setAttribute(TOKEN_EXPIRES_AT_ATTRIBUTE, jwtService.extractExpiry(token));
             }
             User user = userRepository.findById(userId).orElse(null);
 
-            if (user != null && "ACTIVE".equals(user.getStatus())) {
+            if (user != null && "ACTIVE".equals(user.getStatus()) && sessionActive(sessionId, userId)) {
                 List<String> roles = userRoleRepository.findActiveRoleNamesByUserId(userId);
                 List<SimpleGrantedAuthority> authorities = roles.stream()
                         .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
@@ -62,7 +64,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         user.getUsername(),
                         user.getEmail(),
                         user.getStatus(),
-                        List.copyOf(roles)
+                        List.copyOf(roles),
+                        sessionId
                 );
 
                 UsernamePasswordAuthenticationToken authentication =
@@ -74,6 +77,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /** A token bound to a session is accepted only while that session belongs to the user and is not revoked. */
+    private boolean sessionActive(Long sessionId, Long userId) {
+        if (sessionId == null) return true;
+        return userSessionRepository.findById(sessionId)
+                .filter(s -> userId.equals(s.getUserId()) && s.getRevokedAt() == null)
+                .isPresent();
     }
 
     /**

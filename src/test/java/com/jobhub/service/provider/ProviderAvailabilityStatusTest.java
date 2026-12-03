@@ -30,6 +30,7 @@ class ProviderAvailabilityStatusTest {
     @Mock private ServiceProviderMarketRepository providerMarketRepository;
     @Mock private MarketRepository marketRepository;
     @Mock private ProviderServiceApprovalService approvalService;
+    @Mock private com.jobhub.repository.account.AccountDeletionRequestRepository deletionRequests;
     @org.mockito.Spy com.jobhub.service.upload.ProfilePhotoUrls photoUrls =
             new com.jobhub.service.upload.ProfilePhotoUrls("jobhube", "eu-north-1", "https://jobhube.s3.eu-north-1.amazonaws.com", "https://api.test");
     @InjectMocks private ProviderProfileService service;
@@ -63,6 +64,22 @@ class ProviderAvailabilityStatusTest {
         var response = service.updateAvailability(8L, "OFFLINE");
         assertThat(response.availabilityStatus()).isEqualTo("OFFLINE");
         assertThat(response.status()).isEqualTo("SUSPENDED");
+    }
+
+    @Test
+    void pendingAccountDeletionKeepsProviderUnavailable() {
+        ServiceProvider provider = provider("ACTIVE", "UNAVAILABLE");
+        when(serviceProviderRepository.findByUserId(8L)).thenReturn(Optional.of(provider));
+        when(deletionRequests.existsByUserIdAndStatus(8L, "PENDING")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.updateAvailability(8L, "AVAILABLE"))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("ACCOUNT_DELETION_PENDING");
+        assertThatThrownBy(() -> service.updateAvailability(8L, "OFFLINE"))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("ACCOUNT_DELETION_PENDING");
+        verify(serviceProviderRepository, never()).save(any());
+
+        when(serviceProviderRepository.save(any(ServiceProvider.class))).thenAnswer(i -> i.getArgument(0));
+        assertThat(service.updateAvailability(8L, "UNAVAILABLE").availabilityStatus()).isEqualTo("UNAVAILABLE");
     }
 
     @Test

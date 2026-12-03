@@ -472,6 +472,30 @@ class JobhubApplicationTests {
     @MockitoBean
     private PaymentRepository paymentRepository;
 
+    @MockitoBean
+    private com.jobhub.repository.provider.ProviderPersonalAddressRepository providerPersonalAddressRepository;
+
+    @MockitoBean
+    private com.jobhub.repository.auth.LoginHistoryRepository loginHistoryRepository;
+
+    @MockitoBean
+    private com.jobhub.repository.account.AccountDeletionRequestRepository accountDeletionRequestRepository;
+
+    @MockitoBean
+    private com.jobhub.repository.support.HelpFaqRepository helpFaqRepository;
+
+    @MockitoBean
+    private com.jobhub.repository.support.SupportContactRepository supportContactRepository;
+
+    @MockitoBean
+    private com.jobhub.repository.support.SupportTicketRepository supportTicketRepository;
+
+    @MockitoBean
+    private com.jobhub.repository.support.SupportTicketMessageRepository supportTicketMessageRepository;
+
+    @MockitoBean
+    private com.jobhub.repository.support.LegalDocumentRepository legalDocumentRepository;
+
     @Test
     void contextLoads() {
     }

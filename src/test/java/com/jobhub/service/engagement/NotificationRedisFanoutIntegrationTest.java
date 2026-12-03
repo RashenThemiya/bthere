@@ -84,6 +84,7 @@ class NotificationRedisFanoutIntegrationTest {
                     var beans = ctx.getBeanFactory();
                     beans.registerSingleton("userRepository", users);
                     beans.registerSingleton("userRoleRepository", roles);
+                    beans.registerSingleton("userSessionRepository", mock(com.jobhub.repository.auth.UserSessionRepository.class));
                     beans.registerSingleton("notificationRepository", notifications);
                     beans.registerSingleton("notificationService", service);
                 })
