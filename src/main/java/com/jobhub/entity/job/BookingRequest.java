@@ -26,6 +26,8 @@ public class BookingRequest extends AuditedEntity {
     private int nextCandidate;
     private Long retryOfRequestId;
     private String status;
+    /** Cause of a terminal outcome, when recorded. Null for older or non-terminal requests. */
+    private String outcomeReason;
     private java.math.BigDecimal quotedAmount;
     @Column(precision=5,scale=2) private java.math.BigDecimal platformFeePercentage;
     private java.math.BigDecimal platformFee;

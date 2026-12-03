@@ -438,6 +438,7 @@ class BookingRequestServiceTest {
     }
     @Test void successAfterFailedPaymentDoesNotConfirmReleasedCapacity(){
         paying();service.notification(notification("-2","pay-1"));service.cancel(5L,1L);assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
+        assertThat(service.paymentWindow(9L,1L,true).outcomeReason()).isEqualTo("CUSTOMER_CANCELLED");
         service.notification(notification("2","pay-1"));assertThat(request.getStatus()).isEqualTo("PAYMENT_REVIEW");
         assertThat(request.getPaymentStatus()).isEqualTo("REFUND_REVIEW");assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
     }
@@ -507,10 +508,12 @@ class BookingRequestServiceTest {
         assertThatThrownBy(() -> service.extendPaymentDeadline(99L,1L,deadline)).isInstanceOf(ResourceNotFoundException.class);
         service.providerCancel(9L,1L);service.providerCancel(9L,1L);
         assertThat(request.getStatus()).isEqualTo("CANCELLED");assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
+        assertThat(service.paymentWindow(9L,1L,true).outcomeReason()).isEqualTo("PROVIDER_CANCELLED");
     }
     @Test void unpaidTimeoutAutoCancelsButUnknownOrPaidPaymentsCannotCancelOrExtend() {
         accepted();request.setConfirmationExpiresAt(Instant.now().minusSeconds(1));
         assertThat(service.paymentWindow(5L,1L,false).canPay()).isFalse();assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
+        assertThat(service.paymentWindow(9L,1L,true).outcomeReason()).isEqualTo("CONFIRMATION_TIMEOUT");
         request.setStatus("PAYMENT_PENDING");request.setPaymentStatus("PENDING");request.setPaymentStartedAt(Instant.now());
         assertThatThrownBy(() -> service.providerCancel(9L,1L)).isInstanceOf(ConflictException.class);
         assertThatThrownBy(() -> service.extendPaymentDeadline(9L,1L,Instant.now().plusSeconds(900))).isInstanceOf(ConflictException.class);

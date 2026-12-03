@@ -530,13 +530,15 @@ public class BookingRequestService {
         return new PaymentWindow(id,r.getStatus(),r.getPaymentStatus(),r.getConfirmationExpiresAt(),r.getPaymentDeadlineLimit(),
                 r.getPaymentRetryStartedAt(),
                 !provider && unpaid,provider?unpaid:Set.of("MATCHING","AWAITING_CUSTOMER_CONFIRMATION","UNMATCHED","EXPIRED","CANCELLED").contains(r.getStatus()),
-                provider && unpaid && r.getPaymentDeadlineLimit()!=null && r.getConfirmationExpiresAt().isBefore(r.getPaymentDeadlineLimit()));
+                provider && unpaid && r.getPaymentDeadlineLimit()!=null && r.getConfirmationExpiresAt().isBefore(r.getPaymentDeadlineLimit()),
+                r.getOutcomeReason());
     }
     @Transactional
     public View providerCancel(Long userId,Long id) {
         var r=providerOwnedRequest(userId,id);
         if("CANCELLED".equals(r.getStatus()))return view(r);
         if(!unpaidWindow(r))throw new ConflictException("Only an accepted unpaid request can be cancelled; pending or paid payments require reconciliation/refund");
+        r.setOutcomeReason("PROVIDER_CANCELLED");
         stop(r,"CANCELLED");audit.record(userId,"PROVIDER_CANCELLED_UNPAID_REQUEST","BOOKING_REQUEST",id,null,view(r));return view(r);
     }
     @Transactional
@@ -599,6 +601,7 @@ public class BookingRequestService {
         if("CANCELLED".equals(r.getStatus())) return view(r);
         if(!Set.of("MATCHING","AWAITING_CUSTOMER_CONFIRMATION","UNMATCHED","EXPIRED").contains(r.getStatus()))
             throw new ConflictException("Payment or confirmed booking requires reconciliation/refund; cancellation is not available here");
+        if(r.getOutcomeReason()==null) r.setOutcomeReason("CUSTOMER_CANCELLED");
         stop(r,"CANCELLED"); return view(r);
     }
     @Transactional
@@ -799,6 +802,9 @@ public class BookingRequestService {
         else if("PAYMENT_PENDING".equals(r.getStatus()) && Instant.now().isAfter(r.getPaymentStartedAt().plus(Duration.ofMinutes(15)))) {
             r.setStatus("PAYMENT_RECONCILIATION");
             event(r,r.getUserId(),null,"PAYMENT_REVIEW_REQUIRED",null);
+            if(r.getJobId()!=null) jobs.findById(r.getJobId()).ifPresent(job ->
+                    providers.findById(job.getAssignedServiceProviderId()).ifPresent(provider ->
+                            event(r,provider.getUserId(),null,"PAYMENT_REVIEW_REQUIRED",null)));
             // Keep capacity: a hosted checkout can still produce a late successful payment.
         }
     }
@@ -824,11 +830,13 @@ public class BookingRequestService {
     }
     /** Auto-cancel: same as cancelConfirmed, but the customer gets BOOKING_AUTO_CANCELLED instead of BOOKING_CANCELLED. */
     void autoCancelConfirmed(BookingRequest r,Long providerUserId) {
+        r.setOutcomeReason("SYSTEM_AUTO_CANCELLED");
         stop(r,"CANCELLED","BOOKING_AUTO_CANCELLED");r.setStartCode(null);
         if(providerUserId!=null) event(r,providerUserId,null,"PROVIDER_BOOKING_AUTO_CANCELLED",null);
     }
     private void stop(BookingRequest r,String status) {stop(r,status,"BOOKING_"+status);}
     private void stop(BookingRequest r,String status,String customerEvent) {
+        if("EXPIRED".equals(status) && r.getOutcomeReason()==null) r.setOutcomeReason("CONFIRMATION_TIMEOUT");
         r.setStatus(status);
         for(var offer:offers.findAllByRequestIdOrderByOfferIdAsc(r.getRequestId())) {
             if(Set.of("PENDING","ACCEPTED").contains(offer.getStatus())) {

@@ -70,6 +70,7 @@ public class BookingCancellationService {
         var quote = RefundCalculator.customer(requirePolicy(request, job), job, minutesBeforeStart(job));
         requireExpected(input, quote);
         Long providerUserId = providerUserId(job);
+        request.setOutcomeReason("CUSTOMER_CANCELLED");
         bookingRequests.cancelConfirmed(request, providerUserId, "BOOKING_CANCELLED_BY_CUSTOMER");
         return view(settle(request, job, quote, userId, input), job);
     }
@@ -106,6 +107,7 @@ public class BookingCancellationService {
         var quote = providerQuote(policy, job);
         if (input.expectedPenaltyAmount() != null && input.expectedPenaltyAmount().compareTo(quote.penaltyAmount()) != 0)
             throw new ConflictException("The penalty changed to " + quote.penaltyAmount() + "; review it and try again");
+        request.setOutcomeReason("PROVIDER_CANCELLED");
         bookingRequests.cancelConfirmed(request, null, null);
         var row = settle(request, job, quote, userId, input);
         row.setPenaltyAmount(quote.penaltyAmount());
