@@ -53,6 +53,27 @@ class ProviderServiceRegistrationServiceTest {
     }
 
     @Test
+    void selectingOptionsCreatesParentWithoutAskingForExperience() {
+        when(types.getAssignments(8L)).thenReturn(List.of(), List.of(assignment("PENDING")));
+        when(types.addAssignment(eq(8L), any())).thenReturn(assignment("PENDING"));
+        when(options.getProviderOptions(8L, 14L)).thenReturn(List.of());
+        var result = service.selectOptions(8L, 3L, List.of(12L));
+        verify(types).addAssignment(8L, new ProviderTypeAssignmentRequest(3L, null));
+        verify(options).replaceProviderOptions(8L, 14L, new UpdateProviderOptionsRequest(List.of(12L)));
+        assertThat(result.assignment().assignmentId()).isEqualTo(14L);
+    }
+
+    @Test
+    void selectingOptionsReusesParentAndRetainsExistingOptions() {
+        var old = new ProviderServiceOptionResponse(1L, 11L, "OLD", "Old", "ACTIVE", "APPROVED", "APPROVED", null, null, null, null);
+        when(types.getAssignments(8L)).thenReturn(List.of(assignment("APPROVED")));
+        when(options.getProviderOptions(8L, 14L)).thenReturn(List.of(old));
+        service.selectOptions(8L, 3L, List.of(12L));
+        verify(types, never()).addAssignment(anyLong(), any());
+        verify(options).replaceProviderOptions(8L, 14L, new UpdateProviderOptionsRequest(List.of(11L, 12L)));
+    }
+
+    @Test
     void returnsFreshStatusAndCommitsCombinedRegistration() {
         var request = request(List.of());
         when(types.getAssignments(8L)).thenReturn(List.of(), List.of(assignment("APPROVED")));
@@ -135,6 +156,16 @@ class ProviderServiceRegistrationServiceTest {
                     .extracting(item -> item.getPropertyPath().toString())
                     .contains("service.providerTypeId", "service.experienceYears",
                             "languages.languages[0].<list element>");
+        }
+    }
+
+    @Test
+    void parentExperienceIsOptionalButStillValidatedWhenProvided() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            assertThat(validator.validate(new ProviderTypeAssignmentRequest(3L, null))).isEmpty();
+            assertThat(validator.validate(new ProviderTypeAssignmentRequest(3L, BigDecimal.valueOf(101))))
+                    .extracting(v -> v.getPropertyPath().toString()).contains("experienceYears");
         }
     }
 

@@ -10,8 +10,9 @@ Fulfillment is configured when an admin creates or updates a service option:
 
 Every option supports one of two simple booking modes:
 
-- `ONE_AT_A_TIME`: one booking blocks that provider across all options of the same
-  main service. Use this for human services such as caregivers.
+- `ONE_AT_A_TIME`: an overlapping booking blocks that provider across all options
+  and parent services, whether the existing or the requested option is exclusive.
+  Use this for human services such as caregivers.
 - `MANY_AT_A_TIME`: bookings are counted independently by option and, for fixed
   provider locations, independently by location. Use this for parking and EV charging.
 

@@ -20,6 +20,9 @@ public class ProviderServiceOption extends AuditedEntity {
     @Column(nullable = false)
     private Long providerId;
     private Long optionId;
+    /** Null means the existing parent-service schedule remains in effect. */
+    private Boolean scheduleAnyDay;
+    private Boolean scheduleAnyTime;
     private String providerStatus;
     private String adminStatus;
     private String verificationStatus;

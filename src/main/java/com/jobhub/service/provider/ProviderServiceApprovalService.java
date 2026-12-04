@@ -207,10 +207,13 @@ public class ProviderServiceApprovalService {
         if (type == null || !type.isAvailabilityEnabled()) {
             return true;
         }
-        return assignment.isAvailableAnyDay()
+        boolean parentComplete = assignment.isAvailableAnyDay()
                 || !availabilityRepository
                 .findAllByAssignmentIdAndScheduleTypeOrderByDayOfWeekAscStartTimeAsc(
                         assignment.getAssignmentId(), "WEEKLY").isEmpty();
+        if (parentComplete) return true;
+        var selected = providerOptionRepository.findAllByAssignmentId(assignment.getAssignmentId());
+        return !selected.isEmpty() && selected.stream().allMatch(option -> option.getScheduleAnyDay() != null);
     }
 
     public boolean serviceAreasComplete(ServiceProviderTypeAssignment assignment) {

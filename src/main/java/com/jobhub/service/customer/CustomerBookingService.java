@@ -227,7 +227,7 @@ public class CustomerBookingService {
         CustomerDiscoveryService.requireUnambiguous(marketZone, time.start(), time.end());
         for (var selected : assignments) {
             if (!availabilityService.qualified(selected, option, market.getMarketId())
-                    || !availabilityService.scheduled(selected, time.start(), time.end())) {
+                    || !availabilityService.scheduled(selected, option, time.start(), time.end())) {
                 throw new IllegalArgumentException("Provider is not available for this market and schedule");
             }
             // Check coverage for every team member, not only the primary provider.

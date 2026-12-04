@@ -55,7 +55,7 @@ class CustomerDiscoveryServiceTest {
         assignment = new ServiceProviderTypeAssignment(); assignment.setAssignmentId(14L); assignment.setServiceProviderId(15L);
         lenient().when(assignments.findAllByServiceProviderTypeId(3L)).thenReturn(List.of(assignment));
         lenient().when(availability.qualified(assignment, option, 1L)).thenReturn(true);
-        lenient().when(availability.scheduled(eq(assignment), any(), any())).thenReturn(true);
+        lenient().when(availability.scheduled(eq(assignment), any(), any(), any())).thenReturn(true);
         var provider = new ServiceProvider(); provider.setServiceProviderId(15L); provider.setFirstName("Jane"); provider.setLastName("Doe");
         lenient().when(providers.findById(15L)).thenReturn(Optional.of(provider));
         lenient().when(availability.remaining(eq(assignment), eq(option), any(), any(), any(), any(), eq(false))).thenReturn(1);
@@ -100,7 +100,7 @@ class CustomerDiscoveryServiceTest {
         var linked = new Search(1L, 4L, 12L, "ONLINE", original.startAt(), original.endAt(),
                 null, null, null, null, List.of(), List.of(), 0, 20);
         assertThat(service.search(25L, linked).candidates()).isEqualTo(service.search(25L, original).candidates());
-        verify(availability, atLeastOnce()).scheduled(eq(assignment), any(), any());
+        verify(availability, atLeastOnce()).scheduled(eq(assignment), any(), any(), any());
         verify(areas, never()).findAllByAssignmentIdAndOptionIdAndDeliveryModeOrderByLocationNameAsc(any(), any(), any());
     }
 
@@ -113,7 +113,7 @@ class CustomerDiscoveryServiceTest {
         var result = service.search(25L, search("ONLINE", null));
         assertThat(result.totalCandidates()).isEqualTo(1);
         assertThat(result.candidates()).extracting(Candidate::assignmentId).containsExactly(14L);
-        verify(availability, never()).scheduled(eq(duplicate), any(), any());
+        verify(availability, never()).scheduled(eq(duplicate), any(), any(), any());
     }
 
     @Test void mapResultsIncludeConfiguredMarkerWithoutChangingProviderDetailsOrCoordinates() {
@@ -138,7 +138,7 @@ class CustomerDiscoveryServiceTest {
         assertThat(result.candidates()).isEmpty();
     }
     @Test void scheduleUnavailableProvidersAreNotReturned() {
-        when(availability.scheduled(eq(assignment), any(), any())).thenReturn(false);
+        when(availability.scheduled(eq(assignment), any(), any(), any())).thenReturn(false);
         assertThat(service.search(25L, search("ONLINE", null)).status()).isEqualTo("NO_AVAILABLE_PROVIDERS");
     }
     @Test void travellingProviderCoordinatesAreApproximateAndNotLive() {

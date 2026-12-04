@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.LinkedHashSet;
 
 @Service
 @RequiredArgsConstructor
@@ -20,6 +21,30 @@ public class ProviderServiceRegistrationService {
     private final ProviderAvailabilityService availabilityService;
     private final ServiceCustomFieldService fieldService;
     private final ProviderOnboardingService onboardingService;
+
+    /** Add options without requiring the client to create a parent assignment or resubmit existing configuration. */
+    @Transactional
+    public OptionSelectionResponse selectOptions(Long userId, Long serviceId, java.util.List<Long> optionIds) {
+        if (optionIds == null || optionIds.isEmpty() || optionIds.stream().anyMatch(id -> id == null || id <= 0))
+            throw new IllegalArgumentException("Select at least one valid service option");
+        var selected = new LinkedHashSet<>(optionIds);
+        if (selected.size() != optionIds.size()) throw new IllegalArgumentException("Service options cannot contain duplicates");
+        var assignment = typeService.getAssignments(userId).stream()
+                .filter(a -> serviceId.equals(a.providerTypeId())).findFirst()
+                .orElseGet(() -> typeService.addAssignment(userId, new ProviderTypeAssignmentRequest(serviceId, null)));
+        var existing = optionService.getProviderOptions(userId, assignment.assignmentId());
+        var combined = new LinkedHashSet<Long>();
+        existing.forEach(o -> combined.add(o.optionId()));
+        combined.addAll(selected);
+        var options = optionService.replaceProviderOptions(userId, assignment.assignmentId(),
+                new UpdateProviderOptionsRequest(java.util.List.copyOf(combined)));
+        var refreshed = typeService.getAssignments(userId).stream()
+                .filter(a -> assignment.assignmentId().equals(a.assignmentId())).findFirst().orElseThrow();
+        return new OptionSelectionResponse(refreshed, options);
+    }
+
+    public record OptionSelectionResponse(ProviderTypeAssignmentResponse assignment,
+                                           java.util.List<ProviderServiceOptionResponse> options) {}
 
     @Transactional
     public ProviderServiceRegistrationResponse register(Long userId, ProviderServiceRegistrationRequest request) {

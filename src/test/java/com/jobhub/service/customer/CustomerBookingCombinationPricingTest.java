@@ -71,7 +71,7 @@ class CustomerBookingCombinationPricingTest {
         var market = new Market(); market.setMarketId(1L); market.setDefaultCurrency("LKR"); market.setTimezone("Asia/Colombo");
         when(marketRepository.findById(1L)).thenReturn(Optional.of(market));
         when(availabilityService.qualified(eq(assignment), any(), eq(1L))).thenReturn(true);
-        when(availabilityService.scheduled(eq(assignment), any(), any())).thenReturn(true);
+        when(availabilityService.scheduled(eq(assignment), any(), any(), any())).thenReturn(true);
         when(availabilityService.remaining(eq(assignment), any(), isNull(), isNull(), any(), any(), anyBoolean())).thenReturn(1);
         var snapshot = new ServicePricingService.RateSnapshot("FIXED", null, new BigDecimal("750"), null, null, null, selections);
         configuredPrice=new ServicePricingService.Price(7L,"LKR",new BigDecimal("750.00"),null,selections,snapshot);

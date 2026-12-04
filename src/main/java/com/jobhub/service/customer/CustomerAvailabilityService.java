@@ -27,6 +27,7 @@ public class CustomerAvailabilityService {
     private final ServiceProviderAvailabilityRepository schedules;
     private final ServiceOptionRepository options;
     private final JobRepository jobs;
+    private final ProviderOptionAvailabilityRepository optionSchedules;
 
     public Market market(Long id) {
         return markets.findById(id).filter(m -> "ACTIVE".equals(m.getStatus()))
@@ -83,6 +84,34 @@ public class CustomerAvailabilityService {
         return true;
     }
 
+    public boolean scheduled(ServiceProviderTypeAssignment assignment, ServiceOption option, LocalDateTime start, LocalDateTime end) {
+        var type = types.findById(assignment.getServiceProviderTypeId()).orElseThrow();
+        if (!type.isAvailabilityEnabled()) return true;
+        var selected = selectedOptions.findByAssignmentIdAndOptionId(assignment.getAssignmentId(), option.getOptionId()).orElse(null);
+        if (selected == null) return false;
+        if (selected.getScheduleAnyDay() == null) return scheduled(assignment, start, end);
+        var dates = optionSchedules.findAllByProviderOptionIdAndScheduleTypeOrderByIdAsc(selected.getProviderOptionId(), "UNAVAILABLE_DATE");
+        var slots = optionSchedules.findAllByProviderOptionIdAndScheduleTypeOrderByIdAsc(selected.getProviderOptionId(), "WEEKLY");
+        for (LocalDate day = start.toLocalDate(); day.atStartOfDay().isBefore(end); day = day.plusDays(1)) {
+            LocalDate date = day;
+            if (dates.stream().anyMatch(d -> date.equals(d.getAvailableDate()))) return false;
+            if (Boolean.TRUE.equals(selected.getScheduleAnyDay()) && Boolean.TRUE.equals(selected.getScheduleAnyTime())) continue;
+            var from = start.isAfter(day.atStartOfDay()) ? start : day.atStartOfDay();
+            var until = end.isBefore(day.plusDays(1).atStartOfDay()) ? end : day.plusDays(1).atStartOfDay();
+            List<Window> windows = new ArrayList<>();
+            for (var slot : slots) {
+                if (slot.getDayOfWeek() != day.getDayOfWeek()) continue;
+                if (Boolean.TRUE.equals(selected.getScheduleAnyTime())) windows.add(new Window(day.atStartOfDay(), day.plusDays(1).atStartOfDay()));
+                else if (slot.getStartTime() != null && slot.getEndTime() != null) windows.add(new Window(day.atTime(slot.getStartTime()), day.atTime(slot.getEndTime())));
+            }
+            windows.sort(Comparator.comparing(Window::start));
+            var covered = from;
+            for (var window : windows) { if (window.start().isAfter(covered)) break; if (window.end().isAfter(covered)) covered = window.end(); }
+            if (covered.isBefore(until)) return false;
+        }
+        return true;
+    }
+
     public int remaining(ServiceProviderTypeAssignment assignment, ServiceOption option, Long locationId,
                          Integer locationCapacity, LocalDateTime start, LocalDateTime end, boolean locked) {
         var reserved = locked ? jobs.findLockedReservedOverlaps(assignment.getServiceProviderId(), start, end,
@@ -90,8 +119,6 @@ public class CustomerAvailabilityService {
                 : jobs.findReservedOverlaps(assignment.getServiceProviderId(), start, end,
                 Set.of("CANCELLED", "COMPLETED", "REJECTED", "EXPIRED", "AWAITING_COMPLETION_CONFIRMATION"));
         for (var job : reserved) {
-            if (!assignment.getServiceProviderTypeId().equals(job.getServiceProviderTypeId())
-                    && !option.getOptionId().equals(job.getServiceOptionId())) continue;
             boolean exclusive = "ONE_AT_A_TIME".equals(option.getBookingMode())
                     || options.findById(job.getServiceOptionId()).map(o -> "ONE_AT_A_TIME".equals(o.getBookingMode())).orElse(false);
             if (exclusive) return 0;

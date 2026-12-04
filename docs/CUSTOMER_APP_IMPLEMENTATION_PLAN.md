@@ -108,14 +108,13 @@ buffers when needed; do not silently invent buffer durations.
 
 | Configuration | Proposed discovery/booking behavior |
 | --- | --- |
-| ONE_AT_A_TIME | Exclude provider when overlapping work/holds exist across options of the same main service, matching the current policy |
+| ONE_AT_A_TIME | Exclude provider when overlapping work/holds exist across any options or parent services |
 | MANY_AT_A_TIME + MANY_CUSTOMERS_ONE_PROVIDER | Count occupied units by option and fixed location when relevant; return only locations with capacity throughout the full interval |
 | MANY_AT_A_TIME + ONE_TO_ONE | Current behavior still blocks overlapping work for the same option; this mode alone does not create unlimited capacity |
 | ONE_CUSTOMER_MANY_PROVIDERS | Require the configured number of distinct eligible providers available simultaneously; reserve the whole team atomically |
 
-Current ONE_AT_A_TIME does not block across unrelated main services. Preserve
-that contract initially; add an explicit exclusive-person/shared-resource policy
-before claiming a human cannot be double-booked across different services.
+An existing ONE_AT_A_TIME booking also blocks a new MANY_AT_A_TIME booking across
+parent services. Two MANY_AT_A_TIME bookings remain subject to option/location capacity.
 
 Capacity is the peak simultaneous occupied units, not the total count of jobs
 that overlap some portion of a long requested interval. Use capacityUsed and

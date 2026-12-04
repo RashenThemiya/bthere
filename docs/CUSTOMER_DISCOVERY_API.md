@@ -318,8 +318,8 @@ cannot. An unavailable date overrides weekly hours. Schedule-disabled services
 skip weekly/date checks. Capacity uses half-open [start, end) intervals, peak
 simultaneous capacityUsed, location-specific capacities, and deduplicated jobs
 across primary and team assignments. ONE_AT_A_TIME blocks overlapping work across
-options of the same main service, including when the already-booked option is
-exclusive. It does not impose exclusivity across unrelated main services.
+all options and parent services, including when the already-booked option is
+exclusive.
 
 Final booking now uses the same qualification/schedule/capacity policy. It locks
 provider rows in stable ID order and uses locked current inventory reads before

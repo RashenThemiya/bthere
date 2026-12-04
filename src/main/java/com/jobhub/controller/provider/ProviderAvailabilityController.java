@@ -23,6 +23,33 @@ import java.util.List;
 public class ProviderAvailabilityController {
 
     private final ProviderAvailabilityService service;
+    private final com.jobhub.service.provider.ProviderOptionAvailabilityService optionAvailability;
+
+    @GetMapping("/options/{optionId}/availability")
+    public ProviderScheduleResponse optionSchedule(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long assignmentId, @PathVariable Long optionId) {
+        return optionAvailability.getSchedule(user.id(), assignmentId, optionId);
+    }
+    @PutMapping("/options/{optionId}/availability")
+    public ProviderScheduleResponse replaceOptionSchedule(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long assignmentId,
+            @PathVariable Long optionId, @Valid @RequestBody ProviderScheduleRequest request) {
+        return optionAvailability.replaceSchedule(user.id(), assignmentId, optionId, request);
+    }
+    @GetMapping("/options/{optionId}/unavailable-dates")
+    public List<ProviderUnavailableDateResponse> optionDates(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long assignmentId, @PathVariable Long optionId) {
+        return optionAvailability.dates(user.id(), assignmentId, optionId);
+    }
+    @PostMapping("/options/{optionId}/unavailable-dates")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ProviderUnavailableDateResponse addOptionDate(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long assignmentId,
+            @PathVariable Long optionId, @Valid @RequestBody ProviderUnavailableDateRequest request) {
+        return optionAvailability.addDate(user.id(), assignmentId, optionId, request);
+    }
+    @DeleteMapping("/options/{optionId}/unavailable-dates/{dateId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteOptionDate(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long assignmentId,
+            @PathVariable Long optionId, @PathVariable Long dateId) {
+        optionAvailability.deleteDate(user.id(), assignmentId, optionId, dateId);
+    }
 
     @GetMapping("/availability")
     public ResponseEntity<ProviderScheduleResponse> getSchedule(

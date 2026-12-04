@@ -26,6 +26,7 @@ class CustomerAvailabilityServiceTest {
     @Mock ServiceProviderAvailabilityRepository schedules;
     @Mock ServiceOptionRepository options;
     @Mock JobRepository jobs;
+    @Mock ProviderOptionAvailabilityRepository optionSchedules;
     @InjectMocks CustomerAvailabilityService service;
     LocalDateTime start = LocalDateTime.of(2030, 1, 7, 8, 0), end = start.plusHours(4);
 
@@ -105,6 +106,20 @@ class CustomerAvailabilityServiceTest {
         schedule(List.of(slot(8, 10), slot(10, 12)));
         assertThat(service.scheduled(assignment(), start, end)).isTrue();
     }
+    @Test void optionScheduleControlsOnlySelectedOptionAndUnavailableDateOverrides() {
+        var type = new ServiceProviderType(); type.setAvailabilityEnabled(true);
+        var selected = new ProviderServiceOption(); selected.setProviderOptionId(55L);
+        selected.setScheduleAnyDay(false); selected.setScheduleAnyTime(false);
+        var slot = new ProviderOptionAvailability(); slot.setDayOfWeek(start.getDayOfWeek());
+        slot.setStartTime(start.toLocalTime()); slot.setEndTime(end.toLocalTime());
+        when(types.findById(3L)).thenReturn(Optional.of(type));
+        when(selectedOptions.findByAssignmentIdAndOptionId(14L, 12L)).thenReturn(Optional.of(selected));
+        when(optionSchedules.findAllByProviderOptionIdAndScheduleTypeOrderByIdAsc(55L, "WEEKLY")).thenReturn(List.of(slot));
+        var blocked = new ProviderOptionAvailability(); blocked.setAvailableDate(start.toLocalDate());
+        doReturn(List.of(), List.of(blocked)).when(optionSchedules).findAllByProviderOptionIdAndScheduleTypeOrderByIdAsc(55L, "UNAVAILABLE_DATE");
+        assertThat(service.scheduled(assignment(), option(), start, end)).isTrue();
+        assertThat(service.scheduled(assignment(), option(), start, end)).isFalse();
+    }
     @Test void waitingForCustomerCompletionConfirmationDoesNotReserveProviderCapacity() {
         when(jobs.findReservedOverlaps(eq(15L),eq(start),eq(end),anySet())).thenAnswer(i -> {
             Set<String> excluded=i.getArgument(3);
@@ -147,6 +162,25 @@ class CustomerAvailabilityServiceTest {
         when(jobs.findReservedOverlaps(eq(15L), eq(start), eq(end), any())).thenReturn(List.of(existing));
         when(options.findById(13L)).thenReturn(Optional.of(exclusive));
         assertThat(service.remaining(assignment(), option(), null, null, start, end, false)).isZero();
+    }
+    @Test void newExclusiveOptionBlocksExistingBookingInAnotherParentService() {
+        var existing = job(1, start, end, 1); existing.setServiceProviderTypeId(7L); existing.setServiceOptionId(13L);
+        var exclusive = option(); exclusive.setBookingMode("ONE_AT_A_TIME");
+        when(jobs.findLockedReservedOverlaps(eq(15L), eq(start), eq(end), any())).thenReturn(List.of(existing));
+        assertThat(service.remaining(assignment(), exclusive, null, null, start, end, true)).isZero();
+    }
+    @Test void existingExclusiveOptionBlocksNewBookingInAnotherParentService() {
+        var existing = job(1, start, end, 1); existing.setServiceProviderTypeId(7L); existing.setServiceOptionId(13L);
+        var exclusive = option(); exclusive.setBookingMode("ONE_AT_A_TIME");
+        when(jobs.findReservedOverlaps(eq(15L), eq(start), eq(end), any())).thenReturn(List.of(existing));
+        when(options.findById(13L)).thenReturn(Optional.of(exclusive));
+        assertThat(service.remaining(assignment(), option(), null, null, start, end, false)).isZero();
+    }
+    @Test void manyAtATimeAcrossParentServicesKeepsOptionCapacityIndependent() {
+        var existing = job(1, start, end, 1); existing.setServiceProviderTypeId(7L); existing.setServiceOptionId(13L);
+        when(jobs.findReservedOverlaps(eq(15L), eq(start), eq(end), any())).thenReturn(List.of(existing));
+        when(options.findById(13L)).thenReturn(Optional.of(option()));
+        assertThat(service.remaining(assignment(), option(), null, null, start, end, false)).isEqualTo(5);
     }
     @Test void finalBookingUsesCurrentLockedInventoryRead() {
         when(jobs.findLockedReservedOverlaps(eq(15L), eq(start), eq(end), any())).thenReturn(List.of());

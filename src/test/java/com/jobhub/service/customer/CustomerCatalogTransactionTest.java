@@ -39,7 +39,7 @@ class CustomerCatalogTransactionTest {
         var availability = transactional(new CustomerAvailabilityService(markets, offerings, serviceTypes,
                 mock(ServiceProviderRepository.class), mock(ServiceProviderMarketRepository.class),
                 mock(ProviderServiceOptionRepository.class), mock(ServiceProviderAvailabilityRepository.class),
-                mock(ServiceOptionRepository.class), mock(JobRepository.class)), transactions);
+                mock(ServiceOptionRepository.class), mock(JobRepository.class), mock(ProviderOptionAvailabilityRepository.class)), transactions);
         catalog = transactional(new CustomerDiscoveryService(profiles, requirements, availability, types, options,
                 mock(ServiceCustomFieldService.class), mock(ServiceOptionRepository.class),
                 mock(ServiceProviderTypeAssignmentRepository.class), mock(ServiceProviderRepository.class),

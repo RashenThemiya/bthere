@@ -130,7 +130,7 @@ public class CustomerDiscoveryService {
         List<Candidate> candidates = new ArrayList<>();
         for (var assignment : sharedRegistrations(option, request.marketId())) {
             if (targetProviderId != null && !targetProviderId.equals(assignment.getServiceProviderId())) continue;
-            if (!availability.qualified(assignment, option, request.marketId()) || !availability.scheduled(assignment, start, end)) continue;
+            if (!availability.qualified(assignment, option, request.marketId()) || !availability.scheduled(assignment, option, start, end)) continue;
             List<String> spoken = languages.findAllByAssignmentIdOrderByLanguageCodeAsc(assignment.getAssignmentId())
                     .stream().map(ProviderServiceLanguage::getLanguageCode).toList();
             if (request.languages() != null && !spoken.containsAll(request.languages())) continue;

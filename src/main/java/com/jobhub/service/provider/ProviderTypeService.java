@@ -134,7 +134,7 @@ public class ProviderTypeService {
             if (assignment == null) {
                 assignment = newAssignment(provider.getServiceProviderId(), item);
             } else {
-                assignment.setExperienceYears(item.experienceYears());
+                if (item.experienceYears() != null) assignment.setExperienceYears(item.experienceYears());
                 assignment.setProviderStatus("ACTIVE");
                 normalizeAssignmentStatuses(assignment);
             }
@@ -183,7 +183,7 @@ public class ProviderTypeService {
                         provider.getServiceProviderId(),
                         request
                 ));
-        assignment.setExperienceYears(request.experienceYears());
+        if (request.experienceYears() != null) assignment.setExperienceYears(request.experienceYears());
         assignment.setProviderStatus("ACTIVE");
         normalizeAssignmentStatuses(assignment);
         assignment = assignmentRepository.save(assignment);
