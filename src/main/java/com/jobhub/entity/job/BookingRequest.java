@@ -40,6 +40,8 @@ public class BookingRequest extends AuditedEntity {
     /** Set once, on the first failed payment attempt; starts the single 1-hour retry window. */
     private Instant paymentRetryStartedAt;
     private Instant paymentStartedAt;
+    /** Shared retry lease for the auto-cancel worker. */
+    private Instant autoCancelRetryAt;
     @Column(length = 100) private String paymentOrderId;
     @Column(length = 100) private String gatewayPaymentId;
     private String paymentStatus;

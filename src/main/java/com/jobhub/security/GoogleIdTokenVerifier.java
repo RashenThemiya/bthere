@@ -1,7 +1,9 @@
 package com.jobhub.security;
 
 import com.jobhub.exception.UnauthorizedException;
+import com.jobhub.exception.ApiException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -31,7 +33,8 @@ public class GoogleIdTokenVerifier {
             @Value("${app.security.google.jwk-set-uri}") String jwkSetUri
     ) {
         if (!StringUtils.hasText(clientId)) {
-            throw new IllegalStateException("GOOGLE_CLIENT_ID must be configured");
+            this.decoder = null;
+            return;
         }
 
         NimbusJwtDecoder nimbusDecoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
@@ -53,6 +56,10 @@ public class GoogleIdTokenVerifier {
     }
 
     public GoogleIdentity verify(String idToken) {
+        if (decoder == null) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "GOOGLE_SIGN_IN_UNAVAILABLE",
+                    "Google sign-in is not configured");
+        }
         try {
             Jwt jwt = decoder.decode(idToken);
             String subject = jwt.getSubject();

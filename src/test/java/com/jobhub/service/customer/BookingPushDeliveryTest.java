@@ -38,6 +38,28 @@ class BookingPushDeliveryTest {
     @Test void failedDeliveryBacksOffAndHasBoundedRetries() throws Exception{
         when(devices.findAllByUserIdAndStatusOrderByDeviceIdDesc(9L,"ACTIVE")).thenReturn(List.of());
         service.deliver(1L);assertThat(event.getNextDeliveryAt()).isAfter(Instant.now());
-        for(int i=1;i<8;i++)service.deliver(1L);assertThat(event.getDeliveryStatus()).isEqualTo("FAILED");
+        for(int i=1;i<8;i++){event.setNextDeliveryAt(Instant.now().minusSeconds(1));service.deliver(1L);}assertThat(event.getDeliveryStatus()).isEqualTo("FAILED");
+    }
+    @Test void staleConcurrentScanDoesNotBypassRetryDelay(){
+        when(devices.findAllByUserIdAndStatusOrderByDeviceIdDesc(9L,"ACTIVE")).thenReturn(List.of());
+        service.deliver(1L);
+        assertThat(event.getDeliveryAttempts()).isEqualTo(1);
+        service.deliver(1L);
+        assertThat(event.getDeliveryAttempts()).isEqualTo(1);
+        verify(devices,times(1)).findAllByUserIdAndStatusOrderByDeviceIdDesc(9L,"ACTIVE");
+    }
+    @Test void retryDoesNotResendToDevicesThatAlreadyAcceptedTheEvent() throws Exception {
+        var first=new UserDevice();first.setDeviceId(10L);first.setDeviceToken("first");
+        var second=new UserDevice();second.setDeviceId(11L);second.setDeviceToken("second");
+        when(devices.findAllByUserIdAndStatusOrderByDeviceIdDesc(9L,"ACTIVE")).thenReturn(List.of(first,second));
+        when(push.send("first",event)).thenReturn(true);
+        when(push.send("second",event)).thenThrow(new IllegalStateException("temporary")).thenReturn(true);
+        service.deliver(1L);
+        assertThat(event.getDeliveredDeviceIds()).isEqualTo("10");
+        event.setNextDeliveryAt(Instant.now().minusSeconds(1));
+        service.deliver(1L);
+        assertThat(event.getDeliveryStatus()).isEqualTo("DELIVERED");
+        verify(push,times(1)).send("first",event);
+        verify(push,times(2)).send("second",event);
     }
 }

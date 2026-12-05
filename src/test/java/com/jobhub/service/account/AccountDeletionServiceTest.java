@@ -119,17 +119,32 @@ class AccountDeletionServiceTest {
         AccountDeletionRequest r = pending(LocalDateTime.now().minusMinutes(1));
         when(requests.lockById(1L)).thenReturn(Optional.of(r));
         when(queries.openBookingRequests(8L)).thenReturn(1L);
-        service.processDue(1L);
+        service.processDue(1L, 8L);
         assertThat(r.getStatus()).isEqualTo("PENDING");
         assertThat(r.getLastBlockers()).isEqualTo("OPEN_BOOKING_REQUESTS");
         assertThat(user.getEmail()).isEqualTo("n@example.com");
     }
 
     @Test
+    void workerLocksUserBeforeRequestAndIgnoresStaleOwnership() {
+        AccountDeletionRequest r = pending(LocalDateTime.now().minusMinutes(1));
+        r.setUserId(9L);
+        when(requests.lockById(1L)).thenReturn(Optional.of(r));
+
+        service.processDue(1L, 8L);
+
+        var order = inOrder(queries, requests);
+        order.verify(queries).lockUser(8L);
+        order.verify(requests).lockById(1L);
+        verify(users, never()).save(any());
+        assertThat(r.getStatus()).isEqualTo("PENDING");
+    }
+
+    @Test
     void notYetDueIsIgnored() {
         AccountDeletionRequest r = pending(LocalDateTime.now().plusHours(1));
         when(requests.lockById(1L)).thenReturn(Optional.of(r));
-        service.processDue(1L);
+        service.processDue(1L, 8L);
         assertThat(r.getStatus()).isEqualTo("PENDING");
         verify(users, never()).save(any());
     }
@@ -146,7 +161,7 @@ class AccountDeletionServiceTest {
         PaymentInstrument bank = new PaymentInstrument(); bank.setMethodId(30L); bank.setProvider(BankAccountService.PROVIDER);
         when(queries.paymentInstruments(8L)).thenReturn(List.of(bank));
 
-        service.processDue(1L);
+        service.processDue(1L, 8L);
 
         assertThat(r.getStatus()).isEqualTo("COMPLETED");
         assertThat(r.getReason()).isNull();

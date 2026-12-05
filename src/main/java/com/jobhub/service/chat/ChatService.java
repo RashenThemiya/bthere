@@ -224,13 +224,18 @@ public class ChatService {
     /** Deletes files that were uploaded but never sent within a day. Called by the cleanup worker. */
     @Transactional
     public int purgeUnsentAttachments() {
-        var stale = attachments.findTop100ByMessageIdIsNullAndCreatedAtBeforeOrderByAttachmentIdAsc(
-                Instant.now().minus(UNSENT_TTL));
-        for (var a : stale) {
+        var cutoff = Instant.now().minus(UNSENT_TTL);
+        var ids = attachments.findStaleUnsentIds(cutoff, org.springframework.data.domain.PageRequest.of(0, 100));
+        if (ids.isEmpty()) return 0;
+        int removed = 0;
+        for (var a : attachments.lockAllById(ids)) {
+            // Sending a message or another cleanup may have won after the initial scan.
+            if (a.getMessageId() != null || !a.getCreatedAt().isBefore(cutoff)) continue;
             removeObject(a);
             attachments.delete(a);
+            removed++;
         }
-        return stale.size();
+        return removed;
     }
 
     /**

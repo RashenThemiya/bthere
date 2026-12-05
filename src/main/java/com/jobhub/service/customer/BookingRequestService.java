@@ -314,7 +314,8 @@ public class BookingRequestService {
         var r=locked(initial.getRequestId());
         var offer=offers.findById(offerId).orElseThrow();
         if(r.getJobId()!=null && !"MATCHING".equals(r.getStatus())) {
-            var existingJob=jobs.findById(r.getJobId()).orElseThrow();
+            // A locking read sees the winning transaction's new job even under MySQL REPEATABLE READ.
+            var existingJob=jobs.lockPaymentJob(r.getJobId()).orElseThrow();
             if(providerId.equals(existingJob.getAssignedServiceProviderId()) && !"CANCELLED".equals(r.getStatus()))return view(r);
             throw new ConflictException("Already accepted by another provider");
         }
@@ -607,10 +608,10 @@ public class BookingRequestService {
     @Transactional
     public void notification(Map<String,String> params) {
         checkout.verify(params);
-        var found=requests.findByPaymentOrderId(params.get("order_id")).orElseGet(() ->
+        var requestId=requests.findIdByPaymentOrderId(params.get("order_id")).orElseGet(() ->
                 notices.findFirstByPaymentOrderIdOrderByNoticeIdAsc(params.get("order_id"))
-                    .flatMap(n -> requests.findById(n.getRequestId())).orElseThrow(() -> new ResourceNotFoundException("Payment order not found")));
-        var r=locked(found.getRequestId()); var job=jobs.lockPaymentJob(r.getJobId()).orElseThrow();
+                    .map(BookingPaymentNotice::getRequestId).orElseThrow(() -> new ResourceNotFoundException("Payment order not found")));
+        var r=locked(requestId); var job=jobs.lockPaymentJob(r.getJobId()).orElseThrow();
         if("MOCK".equals(r.getPaymentFundingMode()))throw new ConflictException("Merchant notifications cannot fund mock bookings");
         if(!"CARD".equals(job.getPaymentMethod()))throw new ConflictException("Gateway notifications cannot fund WALLET bookings");
         if(!job.getCurrencyCode().equals(params.get("payhere_currency"))
@@ -618,7 +619,7 @@ public class BookingRequestService {
             throw new IllegalArgumentException("Payment amount or currency mismatch");
         String status=params.get("status_code");
         if(!Set.of("2","0","-1","-2","-3").contains(status)) throw new IllegalArgumentException("Unknown payment status");
-        var previous=notices.findByPaymentIdAndStatusCode(params.get("payment_id"),status);
+        var previous=notices.lockByPaymentIdAndStatusCode(params.get("payment_id"),status);
         if(previous.isPresent()) {
             if(!r.getRequestId().equals(previous.get().getRequestId())) throw new ConflictException("Payment belongs to another order");
             return;

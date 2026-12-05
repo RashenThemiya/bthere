@@ -26,10 +26,18 @@ public interface BookingRequestRepository extends JpaRepository<BookingRequest, 
     Optional<BookingRequest> findByUserIdAndIdempotencyKey(Long userId, String key);
     boolean existsByUserIdAndOptionIdAndStatusIn(Long userId,Long optionId,Collection<String> statuses);
     Optional<BookingRequest> findByPaymentOrderId(String orderId);
+    @Query("select r.requestId from BookingRequest r where r.paymentOrderId = :orderId")
+    Optional<Long> findIdByPaymentOrderId(@Param("orderId") String orderId);
     Optional<BookingRequest> findByJobId(Long jobId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from BookingRequest r where r.jobId = :jobId")
     Optional<BookingRequest> lockByJobId(@Param("jobId") Long jobId);
+    @Modifying
+    @Query("update BookingRequest r set r.autoCancelRetryAt = :until, r.version = r.version + 1 where r.jobId = :jobId and (r.autoCancelRetryAt is null or r.autoCancelRetryAt <= :now)")
+    int claimAutoCancel(@Param("jobId") Long jobId, @Param("now") java.time.Instant now, @Param("until") java.time.Instant until);
+    @Modifying
+    @Query("update BookingRequest r set r.autoCancelRetryAt = null, r.version = r.version + 1 where r.jobId = :jobId and r.autoCancelRetryAt = :leaseUntil")
+    int releaseAutoCancel(@Param("jobId") Long jobId, @Param("leaseUntil") java.time.Instant leaseUntil);
     @Query("""
         select r from BookingRequest r where
         (r.status='MATCHING' and (r.expiresAt <= :now or exists

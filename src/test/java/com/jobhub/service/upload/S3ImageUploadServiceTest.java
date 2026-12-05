@@ -52,6 +52,13 @@ class S3ImageUploadServiceTest {
     }
 
     @Test
+    void usesConfiguredApiProxyOnlyForPublicServiceIcons() {
+        ReflectionTestUtils.setField(service, "publicServiceIconsBaseUrl", "https://api.example.com/api/v1/public/service-icons/");
+        assertEquals("https://api.example.com/api/v1/public/service-icons/icon.png", service.publicUrl("service-icons/icon.png"));
+        assertEquals("https://cdn.example.com/providers/7/images/photo.jpg", service.publicUrl("providers/7/images/photo.jpg"));
+    }
+
+    @Test
     void rejectsUnsupportedContentType() {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "icon.gif", "image/gif", new byte[] {1, 2, 3});

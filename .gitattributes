@@ -1,0 +1,6 @@
+# These files are verified byte-for-byte while building or initializing staging.
+src/main/resources/certs/*.pem text eol=lf
+infrastructure/schema/*.pem text eol=lf
+infrastructure/schema/*.sql text eol=lf
+infrastructure/schema/SHA256SUMS text eol=lf
+infrastructure/schema/*.sh text eol=lf

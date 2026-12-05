@@ -1,0 +1,12 @@
+# Review-only staging migration image. Build from this directory. The connector
+# package supplies MySQL caching_sha2_password support for the MariaDB client.
+FROM alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+RUN apk upgrade --no-cache \
+    && apk add --no-cache mariadb-client mariadb-connector-c ca-certificates \
+    && addgroup -S migration && adduser -S migration -G migration
+WORKDIR /migration
+COPY V001__staging_empty_schema.sql V002__staging_integrity_constraints.sql SHA256SUMS rds-ap-south-1-bundle.pem ./
+COPY run-staging-initialization.sh /usr/local/bin/run-staging-initialization
+ENV DB_SSL_CA=/migration/rds-ap-south-1-bundle.pem
+USER migration
+ENTRYPOINT ["sh", "/usr/local/bin/run-staging-initialization"]

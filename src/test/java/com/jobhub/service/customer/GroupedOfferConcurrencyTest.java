@@ -20,12 +20,24 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class GroupedOfferConcurrencyTest {
-    @Test void twoConcurrentProvidersCreateExactlyOneReservationAndRevokeTheLoser() throws Exception {
+    private Configuration testConfiguration() {
+        String mysqlUrl=System.getenv("AUTOSCALING_TEST_MYSQL_URL");
+        // Hibernate creates and drops tables: never run this test against an application database.
+        if(mysqlUrl!=null && !mysqlUrl.matches("jdbc:mysql://(localhost|127\\.0\\.0\\.1):[0-9]+/carehub_test(?:\\?.*)?"))
+            throw new IllegalArgumentException("Use only a disposable local MySQL database named carehub_test");
         var config=new Configuration().setPhysicalNamingStrategy(new CamelCaseToUnderscoresNamingStrategy())
-            .setProperty("hibernate.connection.driver_class","org.h2.Driver")
-            .setProperty("hibernate.connection.url","jdbc:h2:mem:"+UUID.randomUUID()+";LOCK_TIMEOUT=10000")
+            .setProperty("hibernate.connection.driver_class",mysqlUrl==null?"org.h2.Driver":"com.mysql.cj.jdbc.Driver")
+            .setProperty("hibernate.connection.url",mysqlUrl==null?"jdbc:h2:mem:"+UUID.randomUUID()+";LOCK_TIMEOUT=10000":mysqlUrl)
             .setProperty("hibernate.hbm2ddl.auto","create-drop");
-        for(var type:List.of(BookingRequest.class,BookingOffer.class,BookingDispatchEvent.class,Job.class,JobProviderAssignment.class))config.addAnnotatedClass(type);
+        if(mysqlUrl!=null) {
+            config.setProperty("hibernate.connection.username",System.getenv("AUTOSCALING_TEST_MYSQL_USER"));
+            config.setProperty("hibernate.connection.password",System.getenv("AUTOSCALING_TEST_MYSQL_PASSWORD"));
+        }
+        for(var type:List.of(BookingRequest.class,BookingOffer.class,BookingDispatchEvent.class,BookingPaymentNotice.class,Job.class,JobProviderAssignment.class))config.addAnnotatedClass(type);
+        return config;
+    }
+    @Test void twoConcurrentProvidersCreateExactlyOneReservationAndRevokeTheLoser() throws Exception {
+        var config=testConfiguration();
         try(var factory=config.buildSessionFactory()) {
             Long requestId;var offerIds=new ArrayList<Long>();
             try(var em=factory.createEntityManager()) {
@@ -56,7 +68,7 @@ class GroupedOfferConcurrencyTest {
                     }));
                 }
                 gate.countDown();var outcomes=new ArrayList<String>();
-                for(var f:futures)outcomes.add(f.get(15,TimeUnit.SECONDS));
+                for(var f:futures)outcomes.add(f.get(90,TimeUnit.SECONDS));
                 assertThat(outcomes).containsExactlyInAnyOrder("AWAITING_CUSTOMER_CONFIRMATION","Already accepted by another provider");
             } finally {pool.shutdownNow();}
             assertThat(count.get()).isEqualTo(1);
@@ -66,6 +78,65 @@ class GroupedOfferConcurrencyTest {
                 assertThat(em.createQuery("select count(e) from BookingDispatchEvent e where e.eventType='OFFER_CANCELLED'",Long.class).getSingleResult()).isEqualTo(1);
                 assertThat(em.find(BookingRequest.class,requestId).getJobId()).isNotNull();
             }
+        }
+    }
+    @Test void concurrentDuplicatePaymentCallbacksConfirmOnlyOnce() throws Exception {
+        try(var factory=testConfiguration().buildSessionFactory()) {
+            Long requestId;
+            try(var em=factory.createEntityManager()) {
+                em.getTransaction().begin();
+                var j=new Job();j.setMarketId(1L);j.setAssignedServiceProviderId(15L);
+                j.setExpectedAmount(new BigDecimal("1000.00"));j.setCurrencyCode("LKR");
+                j.setPaymentMethod("CARD");j.setPaymentStatus("PENDING");j.setJobStatus("AWAITING_PAYMENT");
+                j.setStartDatetime(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).plusDays(1));
+                j.setExpectedEndDatetime(j.getStartDatetime().plusHours(1));em.persist(j);
+                var r=new BookingRequest();r.setUserId(5L);r.setIdempotencyKey("payment-race");
+                r.setJobId(j.getJobId());r.setPaymentOrderId("race-order");r.setPaymentFundingMode("PAYHERE_SANDBOX");
+                r.setStatus("PAYMENT_PENDING");r.setPaymentStatus("PENDING");em.persist(r);requestId=r.getRequestId();
+                em.getTransaction().commit();
+            }
+            var gate=new CountDownLatch(1);var pool=Executors.newFixedThreadPool(2);
+            try {
+                var results=new ArrayList<Future<?>>();
+                for(int i=0;i<2;i++)results.add(pool.submit(() -> {
+                    gate.await();try(var em=factory.createEntityManager()) {
+                        em.getTransaction().begin();
+                        try {
+                            service(em,new AtomicInteger()).notification(Map.of("order_id","race-order","payment_id","payment-race",
+                                    "status_code","2","payhere_amount","1000.00","payhere_currency","LKR","method","VISA"));
+                            em.getTransaction().commit();
+                        } catch(RuntimeException e){em.getTransaction().rollback();throw e;}
+                    } return null;
+                }));
+                gate.countDown();for(var f:results)f.get(30,TimeUnit.SECONDS);
+            } finally {pool.shutdownNow();}
+            try(var em=factory.createEntityManager()) {
+                assertThat(em.find(BookingRequest.class,requestId).getStatus()).isEqualTo("CONFIRMED");
+                assertThat(em.createQuery("select count(n) from BookingPaymentNotice n",Long.class).getSingleResult()).isEqualTo(1);
+                assertThat(em.createQuery("select count(e) from BookingDispatchEvent e where e.eventType='BOOKING_CONFIRMED'",Long.class).getSingleResult()).isEqualTo(2);
+            }
+        }
+    }
+    @Test void onlyOneWorkerCanClaimAnAutoCancelLease() throws Exception {
+        try(var factory=testConfiguration().buildSessionFactory()) {
+            try(var em=factory.createEntityManager()) {
+                em.getTransaction().begin();var r=new BookingRequest();r.setUserId(5L);
+                r.setIdempotencyKey("worker-lease");r.setJobId(99L);r.setStatus("CONFIRMED");
+                em.persist(r);em.getTransaction().commit();
+            }
+            var pool=Executors.newFixedThreadPool(2);var gate=new CountDownLatch(1);
+            try {
+                var results=new ArrayList<Future<Integer>>();
+                for(int i=0;i<2;i++)results.add(pool.submit(() -> {
+                    gate.await();try(var em=factory.createEntityManager()) {
+                        em.getTransaction().begin();var repo=new JpaRepositoryFactory(em).getRepository(BookingRequestRepository.class);
+                        var now=Instant.now();int claimed=repo.claimAutoCancel(99L,now,now.plusSeconds(900));
+                        em.getTransaction().commit();return claimed;
+                    }
+                }));
+                gate.countDown();assertThat(List.of(results.get(0).get(30,TimeUnit.SECONDS),results.get(1).get(30,TimeUnit.SECONDS)))
+                        .containsExactlyInAnyOrder(0,1);
+            } finally {pool.shutdownNow();}
         }
     }
     private BookingRequestService service(EntityManager em,AtomicInteger count) {
@@ -83,9 +154,11 @@ class GroupedOfferConcurrencyTest {
             count.incrementAndGet();var j=new Job();j.setMarketId(1L);j.setExpectedAmount(new BigDecimal("1000"));j.setCurrencyCode("LKR");j.setAssignedServiceProviderId(selected.providerId());
             em.persist(j);return j;
         });
+        var markets=mock(com.jobhub.repository.market.MarketRepository.class);var market=new com.jobhub.entity.market.Market();market.setTimezone("UTC");
+        when(markets.findById(1L)).thenReturn(Optional.of(market));
         return new BookingRequestService(repos.getRepository(BookingRequestRepository.class),repos.getRepository(BookingOfferRepository.class),policies,
-            repos.getRepository(BookingDispatchEventRepository.class),mock(BookingPaymentNoticeRepository.class),mock(com.jobhub.repository.provider.ServiceOptionRepository.class),
-            providers,mock(com.jobhub.repository.market.MarketRepository.class),mock(com.jobhub.repository.auth.UserRepository.class),repos.getRepository(JobRepository.class),
+            repos.getRepository(BookingDispatchEventRepository.class),repos.getRepository(BookingPaymentNoticeRepository.class),mock(com.jobhub.repository.provider.ServiceOptionRepository.class),
+            providers,markets,mock(com.jobhub.repository.auth.UserRepository.class),repos.getRepository(JobRepository.class),
             mock(CustomerDiscoveryService.class),bookings,mock(com.jobhub.payments.PayHereBookingCheckout.class),mock(BookingCodeCipher.class),
             new ObjectMapper().findAndRegisterModules(),mock(com.jobhub.service.audit.AuditService.class),mock(com.jobhub.service.finance.WalletService.class),
             mock(com.jobhub.payments.PaymentGateway.class),mock(com.jobhub.repository.finance.PaymentInstrumentRepository.class),

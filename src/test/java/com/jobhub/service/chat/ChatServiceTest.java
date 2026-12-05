@@ -498,7 +498,9 @@ class ChatServiceTest {
     void cleanupRemovesStaleUnsentFilesEvenWhenAnObjectDeleteFails() {
         var ok = file(30, CUSTOMER_USER, null);
         var stuck = file(31, CUSTOMER_USER, null);
-        when(attachments.findTop100ByMessageIdIsNullAndCreatedAtBeforeOrderByAttachmentIdAsc(any())).thenReturn(List.of(ok, stuck));
+        ok.setCreatedAt(Instant.now().minusSeconds(90000)); stuck.setCreatedAt(Instant.now().minusSeconds(90000));
+        when(attachments.findStaleUnsentIds(any(), any())).thenReturn(List.of(30L, 31L));
+        when(attachments.lockAllById(List.of(30L, 31L))).thenReturn(List.of(ok, stuck));
         doThrow(new RuntimeException("Access Denied")).when(storage).delete("chat/40/31.png");
 
         assertThat(service.purgeUnsentAttachments()).isEqualTo(2);
@@ -506,6 +508,17 @@ class ChatServiceTest {
         verify(storage).delete("chat/40/30.png");
         verify(attachments).delete(ok);
         verify(attachments).delete(stuck);
+    }
+
+    @Test
+    void cleanupDoesNotDeleteAnAttachmentSentAfterTheScan() {
+        var sent = file(30, CUSTOMER_USER, 101L);
+        sent.setCreatedAt(Instant.now().minusSeconds(90000));
+        when(attachments.findStaleUnsentIds(any(), any())).thenReturn(List.of(30L));
+        when(attachments.lockAllById(List.of(30L))).thenReturn(List.of(sent));
+        assertThat(service.purgeUnsentAttachments()).isZero();
+        verify(storage, never()).delete(any());
+        verify(attachments, never()).delete(any());
     }
 
     @Test

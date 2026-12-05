@@ -19,4 +19,7 @@ public class BookingDispatchEvent {
     private String deliveryStatus="PENDING";
     private int deliveryAttempts;
     private Instant nextDeliveryAt;
+    /** Device IDs already accepted by FCM, retained across retries of this event. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(columnDefinition="TEXT") private String deliveredDeviceIds;
 }

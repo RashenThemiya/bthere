@@ -84,6 +84,7 @@ class BookingRequestServiceTest {
         lenient().when(requests.lockById(1L)).thenAnswer(i -> Optional.ofNullable(request));
         lenient().when(requests.findByJobId(70L)).thenAnswer(i -> Optional.ofNullable(request));
         lenient().when(requests.findByPaymentOrderId(anyString())).thenAnswer(i -> Optional.ofNullable(request));
+        lenient().when(requests.findIdByPaymentOrderId(anyString())).thenAnswer(i -> request==null?Optional.empty():Optional.of(request.getRequestId()));
         lenient().when(jobs.lockPaymentJob(70L)).thenReturn(Optional.of(job));
         lenient().when(jobs.findById(70L)).thenReturn(Optional.of(job));
         lenient().when(checkout.fundingMode()).thenReturn("PAYHERE_SANDBOX");
@@ -421,7 +422,7 @@ class BookingRequestServiceTest {
     @Test void replayedNotificationDoesNotRegenerateCodesOrTransitionAgain(){
         paying();service.notification(notification("2","pay-1"));String protectedCode=request.getStartCode();
         var previous=new BookingPaymentNotice();previous.setRequestId(1L);
-        when(notices.findByPaymentIdAndStatusCode("pay-1","2")).thenReturn(Optional.of(previous));
+        when(notices.lockByPaymentIdAndStatusCode("pay-1","2")).thenReturn(Optional.of(previous));
         service.notification(notification("2","pay-1"));assertThat(request.getStartCode()).isEqualTo(protectedCode);
         verify(notices,times(1)).saveAndFlush(any());
     }
@@ -457,10 +458,9 @@ class BookingRequestServiceTest {
     @Test void staleFailedOrderCannotFailNewAttemptAndLateOldSuccessRequiresReview() {
         paying();String oldOrder=request.getPaymentOrderId();service.notification(notification("-2","failure"));
         service.confirm(5L,1L,contact());
-        when(requests.findByPaymentOrderId(oldOrder)).thenReturn(Optional.empty());
+        when(requests.findIdByPaymentOrderId(oldOrder)).thenReturn(Optional.empty());
         var oldNotice=new BookingPaymentNotice();oldNotice.setRequestId(1L);oldNotice.setPaymentOrderId(oldOrder);
         when(notices.findFirstByPaymentOrderIdOrderByNoticeIdAsc(oldOrder)).thenReturn(Optional.of(oldNotice));
-        when(requests.findById(1L)).thenReturn(Optional.of(request));
         var stale=new HashMap<>(notification("-2","failure-late"));stale.put("order_id",oldOrder);
         service.notification(stale);assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");
         stale.put("status_code","2");stale.put("payment_id","old-success");service.notification(stale);
