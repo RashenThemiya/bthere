@@ -175,9 +175,11 @@ resource "aws_ecs_service" "app" {
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.app.arn
   # Start only after the schema, credentials, and task permissions are ready.
-  desired_count                      = 0
-  launch_type                        = "FARGATE"
-  health_check_grace_period_seconds  = 120
+  desired_count = 0
+  launch_type   = "FARGATE"
+  # Hibernate initialization on Fargate plus ALB recovery checks can exceed
+  # two minutes; allow a cold task to become healthy before ECS replaces it.
+  health_check_grace_period_seconds  = 300
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   deployment_circuit_breaker {
