@@ -1,5 +1,12 @@
 # Staging deployment status
 
+## GitHub Actions validation on 2026-12-05
+
+- Local application and infrastructure changes were merged to `master`. The legacy Docker Hub build and SSH deploy both completed successfully. The local Maven suite ran 745 tests with no failures or errors and one skipped test.
+- The GitHub Terraform plan workflow succeeded with no changes. A separate run reviewed and applied its own no-change saved plan after environment approval; both jobs succeeded. The Terraform apply role has AWS-managed `ReadOnlyAccess` plus state/plan access. It does not yet have permissions to change infrastructure resources; broad account-wide read access is inherited from that managed policy.
+- The first ECS staging workflow run stopped at preflight because `AWS_DEPLOY_ROLE_ARN` was missing. A scoped GitHub OIDC deploy role was subsequently created and configured. IAM Access Analyzer validation passed, and IAM simulation allowed passing the two staging ECS roles while denying a different role. An end-to-end deployment test was started after configuration; verify its result in GitHub Actions.
+- The new workflows remain manually triggered. An ECS deployment changes the running image, so reconcile `TF_IMAGE_TAG` before the next Terraform run. The Terraform workflow checks this value to prevent an unintended image rollback.
+
 ## Guarded scale-in deployment on 2026-12-05
 
 - A target-tracking metric-math candidate that subtracted a fixed per-task memory baseline was tested and did not scale in during more than 15 minutes of observation. It was reverted; no unverified baseline-adjusted policy was deployed.
