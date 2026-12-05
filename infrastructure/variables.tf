@@ -55,6 +55,12 @@ variable "image_tag" {
   type        = string
 }
 
+variable "enable_autoscaling" {
+  description = "Enable ECS autoscaling only after the application and shared workers have been tested."
+  type        = bool
+  default     = false
+}
+
 variable "google_client_id" {
   description = "Optional Google OAuth client ID accepted by the API; leave empty to disable Google sign-in."
   type        = string

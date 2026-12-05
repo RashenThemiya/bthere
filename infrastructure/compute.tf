@@ -138,7 +138,7 @@ resource "aws_ecs_task_definition" "app" {
       { name = "NOTIFICATIONS_WS_BROADCAST", value = "redis" }
     ]
     secrets = concat(
-      [for key in ["DB_URL", "DB_USERNAME", "DB_PASSWORD", "JWT_SECRET", "OTP_HASH_SECRET", "BOOKING_VERIFICATION_KEY"] : {
+      [for key in ["DB_URL", "DB_USERNAME", "DB_PASSWORD", "JWT_SECRET", "OTP_HASH_SECRET", "BOOKING_VERIFICATION_KEY", "SUPER_ADMIN_PASSWORD"] : {
         name      = key
         valueFrom = "${var.application_secret_arn}:${key}::"
       }],
@@ -156,10 +156,11 @@ resource "aws_ecs_task_definition" "app" {
 }
 
 resource "aws_ecs_service" "app" {
-  name                               = "${local.resource_prefix}-app"
-  cluster                            = aws_ecs_cluster.main.id
-  task_definition                    = aws_ecs_task_definition.app.arn
-  desired_count                      = 1
+  name            = "${local.resource_prefix}-app"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.app.arn
+  # Start only after the schema, credentials, and task permissions are ready.
+  desired_count                      = 0
   launch_type                        = "FARGATE"
   health_check_grace_period_seconds  = 120
   deployment_minimum_healthy_percent = 100
@@ -183,6 +184,7 @@ resource "aws_ecs_service" "app" {
 }
 
 resource "aws_appautoscaling_target" "app" {
+  count              = var.enable_autoscaling ? 1 : 0
   max_capacity       = 10
   min_capacity       = 1
   resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.app.name}"
@@ -191,12 +193,12 @@ resource "aws_appautoscaling_target" "app" {
 }
 
 resource "aws_appautoscaling_policy" "app" {
-  for_each           = { CPU = 60, Memory = 70 }
+  for_each           = var.enable_autoscaling ? { CPU = 60, Memory = 70 } : {}
   name               = "${local.resource_prefix}-${lower(each.key)}"
   policy_type        = "TargetTrackingScaling"
-  resource_id        = aws_appautoscaling_target.app.resource_id
-  scalable_dimension = aws_appautoscaling_target.app.scalable_dimension
-  service_namespace  = aws_appautoscaling_target.app.service_namespace
+  resource_id        = aws_appautoscaling_target.app[0].resource_id
+  scalable_dimension = aws_appautoscaling_target.app[0].scalable_dimension
+  service_namespace  = aws_appautoscaling_target.app[0].service_namespace
   target_tracking_scaling_policy_configuration {
     target_value       = each.value
     scale_in_cooldown  = 120
