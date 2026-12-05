@@ -127,13 +127,18 @@ resource "aws_ecs_cluster" "main" {
 }
 
 resource "aws_ecs_task_definition" "app" {
-  family                   = "${local.resource_prefix}-app"
+  family = "${local.resource_prefix}-app"
+  # Keep the last working revision active so an ECS deployment can roll back.
+  skip_destroy             = true
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "1024"
   memory                   = "2048"
-  execution_role_arn       = aws_iam_role.execution.arn
-  task_role_arn            = aws_iam_role.task.arn
+  lifecycle {
+    create_before_destroy = true
+  }
+  execution_role_arn = aws_iam_role.execution.arn
+  task_role_arn      = aws_iam_role.task.arn
   container_definitions = jsonencode([{
     name         = "app"
     image        = "${aws_ecr_repository.backend.repository_url}:${var.image_tag}"
@@ -202,7 +207,7 @@ resource "aws_ecs_service" "app" {
 
 resource "aws_appautoscaling_target" "app" {
   count              = var.enable_autoscaling ? 1 : 0
-  max_capacity       = 10
+  max_capacity       = var.autoscaling_max_tasks
   min_capacity       = 1
   resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.app.name}"
   scalable_dimension = "ecs:service:DesiredCount"
@@ -220,8 +225,98 @@ resource "aws_appautoscaling_policy" "app" {
     target_value       = each.value
     scale_in_cooldown  = 120
     scale_out_cooldown = 60
+    disable_scale_in   = var.enable_guarded_scale_in
     predefined_metric_specification {
       predefined_metric_type = "ECSServiceAverage${each.key}Utilization"
     }
+  }
+}
+
+# Target tracking remains responsible for scale-out. A separate conservative
+# alarm can scale in only after both metrics have been low and at least two
+# targets have been healthy for 15 minutes.
+resource "aws_appautoscaling_policy" "idle_scale_in" {
+  count              = var.enable_autoscaling && var.enable_guarded_scale_in ? 1 : 0
+  name               = "${local.resource_prefix}-idle-scale-in"
+  policy_type        = "StepScaling"
+  resource_id        = aws_appautoscaling_target.app[0].resource_id
+  scalable_dimension = aws_appautoscaling_target.app[0].scalable_dimension
+  service_namespace  = aws_appautoscaling_target.app[0].service_namespace
+
+  lifecycle {
+    precondition {
+      condition     = var.autoscaling_max_tasks == 2
+      error_message = "Guarded scale-in is validated only for a service with at most two tasks."
+    }
+  }
+
+  step_scaling_policy_configuration {
+    adjustment_type         = "ChangeInCapacity"
+    cooldown                = 300
+    metric_aggregation_type = "Average"
+    step_adjustment {
+      metric_interval_lower_bound = 0
+      scaling_adjustment          = -1
+    }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "idle_scale_in" {
+  count               = var.enable_autoscaling && var.enable_guarded_scale_in ? 1 : 0
+  alarm_name          = "${local.resource_prefix}-idle-scale-in"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 15
+  datapoints_to_alarm = 15
+  threshold           = 1
+  treat_missing_data  = "missing"
+  alarm_actions       = [aws_appautoscaling_policy.idle_scale_in[0].arn]
+
+  metric_query {
+    id          = "m1"
+    return_data = false
+    metric {
+      namespace   = "AWS/ECS"
+      metric_name = "CPUUtilization"
+      period      = 60
+      stat        = "Average"
+      dimensions = {
+        ClusterName = aws_ecs_cluster.main.name
+        ServiceName = aws_ecs_service.app.name
+      }
+    }
+  }
+  metric_query {
+    id          = "m2"
+    return_data = false
+    metric {
+      namespace   = "AWS/ECS"
+      metric_name = "MemoryUtilization"
+      period      = 60
+      stat        = "Average"
+      dimensions = {
+        ClusterName = aws_ecs_cluster.main.name
+        ServiceName = aws_ecs_service.app.name
+      }
+    }
+  }
+  metric_query {
+    id          = "m3"
+    return_data = false
+    metric {
+      namespace   = "AWS/ApplicationELB"
+      metric_name = "HealthyHostCount"
+      period      = 60
+      stat        = "Minimum"
+      dimensions = {
+        LoadBalancer = aws_lb.app.arn_suffix
+        TargetGroup  = aws_lb_target_group.app.arn_suffix
+      }
+    }
+  }
+  metric_query {
+    id          = "e1"
+    label       = "Low CPU and memory with two healthy targets"
+    expression  = "IF(m1, IF(m2, IF(m3 >= 2, IF((m1 < 20) AND (m2 < 40), 1, 0), 0)))"
+    return_data = true
   }
 }

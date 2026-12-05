@@ -61,6 +61,22 @@ variable "enable_autoscaling" {
   default     = false
 }
 
+variable "autoscaling_max_tasks" {
+  description = "Maximum ECS tasks; raise only after validating database capacity and cost."
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.autoscaling_max_tasks >= 1 && var.autoscaling_max_tasks <= 10 && floor(var.autoscaling_max_tasks) == var.autoscaling_max_tasks
+    error_message = "Set autoscaling_max_tasks to a whole number between 1 and 10."
+  }
+}
+
+variable "enable_guarded_scale_in" {
+  description = "Use a CPU and memory guarded step policy for scale-in; enable only after staging validation."
+  type        = bool
+  default     = false
+}
+
 variable "google_client_id" {
   description = "Optional Google OAuth client ID accepted by the API; leave empty to disable Google sign-in."
   type        = string

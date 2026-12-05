@@ -6,6 +6,7 @@ on:
       - master
     paths-ignore:
       - 'infrastructure/**'
+      - '.github/workflows/ecs-staging.yml'
       - '.github/workflows/terraform-staging.yml'
       - '.github/workflows/docker-publish.yml'
   workflow_dispatch:
