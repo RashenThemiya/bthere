@@ -142,6 +142,8 @@ resource "aws_ecs_task_definition" "app" {
     environment = [
       { name = "SERVER_PORT", value = "8080" },
       { name = "JPA_DDL_AUTO", value = "validate" },
+      { name = "APP_PUBLIC_BASE_URL", value = "https://${var.api_domain}" },
+      { name = "APP_PUBLIC_SERVICE_ICONS_BASE_URL", value = "https://${var.api_domain}/api/v1/public/service-icons" },
       { name = "AWS_REGION", value = var.aws_region },
       { name = "GOOGLE_CLIENT_ID", value = var.google_client_id },
       { name = "AWS_SES_FROM_EMAIL", value = var.ses_from_email },
