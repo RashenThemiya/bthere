@@ -110,7 +110,11 @@ class SupportAccountPersistenceTest {
         blocked.setLastBlockedAt(now.minusMinutes(5)); em.flush();
         AccountDeletionRequest fresh = request(6L, now.minusDays(1));
         request(7L, now.plusDays(2));
-        assertThat(requests.findDueIds(now, PageRequest.of(0, 10))).containsExactly(fresh.getRequestId(), blocked.getRequestId());
+        var due = requests.findDueRequests(now, PageRequest.of(0, 10));
+        assertThat(due).extracting(AccountDeletionRequestRepository.DueRequest::getRequestId)
+                .containsExactly(fresh.getRequestId(), blocked.getRequestId());
+        assertThat(due).extracting(AccountDeletionRequestRepository.DueRequest::getUserId)
+                .containsExactly(6L, 5L);
         assertThat(requests.existsByUserIdAndStatus(5L, "PENDING")).isTrue();
         assertThat(requests.lockById(fresh.getRequestId())).isPresent();
 

@@ -78,6 +78,8 @@ class NotificationRedisFanoutIntegrationTest {
                 "--notifications.ws.broadcast=redis", "--notifications.ws.redis-channel=" + channel,
                 "--notifications.ws.ping-ms=3600000", "--spring.data.redis.repositories.enabled=false",
                 "--spring.data.redis.host=" + redisHost, "--spring.data.redis.port=" + redisPort,
+                "--spring.data.redis.ssl.enabled=" + env("REDIS_TEST_SSL", "false"),
+                "--spring.data.redis.password=" + env("REDIS_TEST_PASSWORD", ""),
                 "--spring.data.redis.timeout=1s", "--spring.data.redis.connect-timeout=1s"};
         var context = new SpringApplicationBuilder(App.class)
                 .initializers(ctx -> {
@@ -133,6 +135,10 @@ class NotificationRedisFanoutIntegrationTest {
             var phone = new Client();
             var session = connect(phone, a, token(a, 601L, "CUSTOMER"));
             assertThat(next(phone).path("type").asText()).isEqualTo("UNREAD_COUNT");
+            when(b.service().unreadCount(601L, "CUSTOMER")).thenReturn(new UnreadCount(1));
+            var localPhone = new Client();
+            var localSession = connect(localPhone, b, token(b, 601L, "CUSTOMER"));
+            assertThat(next(localPhone).path("type").asText()).isEqualTo("UNREAD_COUNT");
             awaitSubscribed(a);
             awaitSubscribed(b);
 
@@ -144,14 +150,18 @@ class NotificationRedisFanoutIntegrationTest {
             assertThat(live.path("type").asText()).isEqualTo("NOTIFICATION");
             assertThat(live.path("notification").path("notificationId").asLong()).isEqualTo(3);
             assertThat(live.path("unreadCount").asLong()).isEqualTo(7);
+            assertThat(next(localPhone).path("notification").path("notificationId").asLong()).isEqualTo(3);
 
             when(b.notifications().countUnread(601L, "CUSTOMER")).thenReturn(0L);
             b.publisher().unreadChanged(new NotificationEvents.UnreadChanged(601L, "CUSTOMER"));
             var badge = next(phone);
             assertThat(badge.path("type").asText()).isEqualTo("UNREAD_COUNT");
             assertThat(badge.path("unreadCount").asLong()).isEqualTo(0);
+            assertThat(next(localPhone).path("type").asText()).isEqualTo("UNREAD_COUNT");
             assertThat(phone.messages.poll(500, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(localPhone.messages.poll(500, TimeUnit.MILLISECONDS)).isNull();
             session.close();
+            localSession.close();
         }
     }
 

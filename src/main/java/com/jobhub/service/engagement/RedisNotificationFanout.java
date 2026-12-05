@@ -20,10 +20,11 @@ import org.springframework.util.backoff.FixedBackOff;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.UUID;
 
 /**
- * Several servers: every server publishes socket messages to one Redis channel and every server (including the
- * sender) subscribes and delivers to the sockets connected to it.
+ * Several servers: the sender delivers to its own sockets and publishes to Redis; other subscribers deliver
+ * to their local sockets. An origin ID prevents the publisher's Redis echo from being delivered twice.
  *
  * <p>Redis is never required for the API to run. If it is down at startup the server still starts and keeps retrying
  * the subscription; while publishing fails, messages go to this server's sockets only. Redis pub/sub is
@@ -36,13 +37,14 @@ public class RedisNotificationFanout implements NotificationFanout, MessageListe
     private static final long RETRY_SECONDS = 5;
 
     /** What travels over Redis: the inbox and the already-serialized socket message. */
-    record Envelope(Long userId, String audience, String message) {}
+    record Envelope(Long userId, String audience, String message, String origin) {}
 
     private final StringRedisTemplate redis;
     private final RedisConnectionFactory connections;
     private final NotificationSockets sockets;
     private final ObjectMapper mapper;
     private final String channel;
+    private final String origin = UUID.randomUUID().toString();
     private final ScheduledExecutorService retry = Executors.newSingleThreadScheduledExecutor(r -> {
         var thread = new Thread(r, "notification-redis-subscribe");
         thread.setDaemon(true);
@@ -99,14 +101,13 @@ public class RedisNotificationFanout implements NotificationFanout, MessageListe
             log.warn("Notification socket message could not be serialized: {}", e.getClass().getSimpleName());
             return;
         }
+        // Local delivery does not depend on the listener being connected. A running
+        // listener can temporarily lose its subscription while Redis reconnects.
+        sockets.sendJson(userId, audience, json);
         try {
-            redis.convertAndSend(channel, mapper.writeValueAsString(new Envelope(userId, audience, json)));
-            // Not subscribed (yet): our own echo will not come back, so deliver to this server's sockets directly.
-            if (!subscribed()) sockets.sendJson(userId, audience, json);
+            redis.convertAndSend(channel, mapper.writeValueAsString(new Envelope(userId, audience, json, origin)));
         } catch (Exception e) {
-            // Redis unavailable: at least reach the sockets on this server.
-            log.warn("Notification Redis publish failed, delivering locally only: {}", e.getClass().getSimpleName());
-            sockets.sendJson(userId, audience, json);
+            log.warn("Notification Redis publish failed; delivered locally only: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -114,7 +115,8 @@ public class RedisNotificationFanout implements NotificationFanout, MessageListe
     public void onMessage(Message message, byte[] pattern) {
         try {
             var envelope = mapper.readValue(message.getBody(), Envelope.class);
-            if (envelope.userId() == null || envelope.audience() == null || envelope.message() == null) return;
+            if (envelope.userId() == null || envelope.audience() == null || envelope.message() == null
+                    || origin.equals(envelope.origin())) return;
             sockets.sendJson(envelope.userId(), envelope.audience(), envelope.message());
         } catch (Exception e) {
             log.warn("Notification Redis message ignored: {}", e.getClass().getSimpleName());

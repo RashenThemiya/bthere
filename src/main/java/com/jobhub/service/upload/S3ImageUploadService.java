@@ -46,6 +46,9 @@ public class S3ImageUploadService {
     @Value("${app.storage.s3.public-base-url:}")
     private String publicBaseUrl;
 
+    @Value("${app.public-service-icons-base-url:}")
+    private String publicServiceIconsBaseUrl;
+
     public FileUploadResponse uploadImage(String keyPrefix, MultipartFile file) {
         validate(keyPrefix, file);
         String contentType = file.getContentType().toLowerCase();
@@ -191,6 +194,11 @@ public class S3ImageUploadService {
     private String buildUrl(String key) {
         String encodedKey = URLEncoder.encode(key, StandardCharsets.UTF_8)
                 .replace("%2F", "/");
+        if (key.startsWith("service-icons/") && publicServiceIconsBaseUrl != null
+                && !publicServiceIconsBaseUrl.isBlank()) {
+            return publicServiceIconsBaseUrl.replaceAll("/+$", "") + "/"
+                    + encodedKey.substring("service-icons/".length());
+        }
         if (publicBaseUrl != null && !publicBaseUrl.isBlank()) {
             return publicBaseUrl.replaceAll("/+$", "") + "/" + encodedKey;
         }

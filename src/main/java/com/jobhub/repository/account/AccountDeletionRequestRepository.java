@@ -21,6 +21,11 @@ public interface AccountDeletionRequestRepository extends JpaRepository<AccountD
     @Query("select r from AccountDeletionRequest r where r.requestId = :id")
     Optional<AccountDeletionRequest> lockById(@Param("id") Long id);
 
-    @Query("select r.requestId from AccountDeletionRequest r where r.status = 'PENDING' and r.scheduledFor <= :now order by coalesce(r.lastBlockedAt, r.scheduledFor) asc")
-    List<Long> findDueIds(@Param("now") LocalDateTime now, Pageable page);
+    interface DueRequest {
+        Long getRequestId();
+        Long getUserId();
+    }
+
+    @Query("select r.requestId as requestId, r.userId as userId from AccountDeletionRequest r where r.status = 'PENDING' and r.scheduledFor <= :now order by coalesce(r.lastBlockedAt, r.scheduledFor) asc")
+    List<DueRequest> findDueRequests(@Param("now") LocalDateTime now, Pageable page);
 }

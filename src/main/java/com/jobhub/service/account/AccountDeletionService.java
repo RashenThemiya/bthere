@@ -109,12 +109,16 @@ public class AccountDeletionService {
 
     /** Worker step for one due request; runs in its own transaction. */
     @Transactional
-    public void processDue(Long requestId) {
+    public void processDue(Long requestId, Long userId) {
+        // Match request/cancel's user -> deletion-request lock order. The worker
+        // supplies the user ID from its scan so this transaction does not start a
+        // MySQL repeatable-read snapshot before acquiring the user lock.
+        User user = queries.lockUser(userId);
+        if (user == null) return;
         AccountDeletionRequest r = requests.lockById(requestId).orElse(null);
         LocalDateTime now = LocalDateTime.now();
-        if (r == null || !PENDING.equals(r.getStatus()) || r.getScheduledFor().isAfter(now)) return;
-        User user = queries.lockUser(r.getUserId());
-        if (user == null) return;
+        if (r == null || !java.util.Objects.equals(r.getUserId(), userId)
+                || !PENDING.equals(r.getStatus()) || r.getScheduledFor().isAfter(now)) return;
         List<Blocker> blockers = blockers(r.getUserId());
         if (!blockers.isEmpty()) {
             r.setLastBlockedAt(now);

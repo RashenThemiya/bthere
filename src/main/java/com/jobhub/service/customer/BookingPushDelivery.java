@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
+import java.util.*;
 @Service @RequiredArgsConstructor
 public class BookingPushDelivery {
     private final BookingDispatchEventRepository events;
@@ -15,6 +16,8 @@ public class BookingPushDelivery {
     public void deliver(Long id) {
         var e=events.lockById(id).orElseThrow();
         if(!"PENDING".equals(e.getDeliveryStatus()) || !push.enabled())return;
+        // Another worker may have rescheduled this event after our scan but before we acquired the lock.
+        if(e.getNextDeliveryAt()!=null && e.getNextDeliveryAt().isAfter(Instant.now()))return;
         if((e.getExpiresAt()!=null && !Instant.now().isBefore(e.getExpiresAt()))
                 || Instant.now().isAfter(e.getCreatedAt().plus(Duration.ofHours(1)))
                 || "BOOKING_OFFER".equals(e.getEventType()) && offers.findById(e.getOfferId()).filter(o -> "PENDING".equals(o.getStatus())).isEmpty()) {
@@ -22,12 +25,18 @@ public class BookingPushDelivery {
         }
         boolean failed=false;
         int accepted=0;
+        Set<String> delivered=new LinkedHashSet<>();
+        if(e.getDeliveredDeviceIds()!=null && !e.getDeliveredDeviceIds().isBlank())
+            delivered.addAll(Arrays.asList(e.getDeliveredDeviceIds().split(",")));
         var targets=devices.findAllByUserIdAndStatusOrderByDeviceIdDesc(e.getUserId(),"ACTIVE");
         if(targets.isEmpty())failed=true;
         for(var device:targets.stream().limit(10).toList()) {
-            try{if(!push.send(device.getDeviceToken(),e))device.setStatus("INACTIVE");else accepted++;}
+            String deviceId=Objects.toString(device.getDeviceId(), "");
+            if(!deviceId.isEmpty() && delivered.contains(deviceId)){accepted++;continue;}
+            try{if(!push.send(device.getDeviceToken(),e))device.setStatus("INACTIVE");else {accepted++; if(!deviceId.isEmpty())delivered.add(deviceId);}}
             catch(Exception ex){if(ex instanceof InterruptedException)Thread.currentThread().interrupt();failed=true;}
         }
+        e.setDeliveredDeviceIds(String.join(",",delivered));
         if(accepted==0)failed=true;
         e.setDeliveryAttempts(e.getDeliveryAttempts()+1);
         if(!failed)e.setDeliveryStatus("DELIVERED");

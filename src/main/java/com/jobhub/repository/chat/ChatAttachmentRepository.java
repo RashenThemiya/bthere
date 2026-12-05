@@ -23,7 +23,8 @@ public interface ChatAttachmentRepository extends JpaRepository<ChatAttachment, 
 
     long countByUploaderUserIdAndJobIdAndMessageIdIsNull(Long uploaderUserId, Long jobId);
 
-    List<ChatAttachment> findTop100ByMessageIdIsNullAndCreatedAtBeforeOrderByAttachmentIdAsc(Instant before);
+    @Query("select a.attachmentId from ChatAttachment a where a.messageId is null and a.createdAt < :before order by a.attachmentId")
+    List<Long> findStaleUnsentIds(@Param("before") Instant before, org.springframework.data.domain.Pageable page);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from ChatAttachment a where a.attachmentId in :ids")

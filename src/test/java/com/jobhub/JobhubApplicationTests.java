@@ -55,12 +55,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.bootstrap.super-admin.enabled=false",
         "app.bootstrap.default-market.enabled=false",
         "app.security.jwt.secret=test-only-jwt-secret-with-at-least-32-characters",
-        "app.security.google.client-id=test-google-client-id.apps.googleusercontent.com",
+        "app.security.google.client-id=",
         "app.security.otp.hash-secret=test-only-otp-secret-with-at-least-32-characters",
         "app.security.email.from=no-reply@test.example"
 })
 @AutoConfigureMockMvc
 class JobhubApplicationTests {
+    @MockitoBean private com.jobhub.repository.provider.ProviderOptionAvailabilityRepository providerOptionAvailabilityRepository;
     @MockitoBean private com.jobhub.repository.finance.BankRepository banks;
     @MockitoBean private com.jobhub.repository.finance.BankBranchRepository bankBranches;
     @MockitoBean private com.jobhub.repository.finance.BankAccountDetailRepository bankAccountDetails;
@@ -354,6 +355,13 @@ class JobhubApplicationTests {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Test
+    void publicIconEndpointRejectsNonImagesWithoutAuthentication() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/public/service-icons/private.pdf"))
+                .andExpect(status().isNotFound());
+    }
 
     @MockitoBean
     private UserRepository userRepository;

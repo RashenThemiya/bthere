@@ -14,8 +14,8 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Open notification WebSockets, keyed by user and inbox. In-memory: with more than one server instance, a user's
- * socket only receives notifications created on the instance it is connected to.
+ * Open notification WebSockets, keyed by user and inbox, for this server instance. Cross-instance delivery is
+ * provided by the configured NotificationFanout implementation.
  */
 @Component
 public class NotificationSockets {
@@ -46,14 +46,24 @@ public class NotificationSockets {
         raw.getAttributes().put(AUDIENCE, audience);
         raw.getAttributes().put(SEQUENCE, sequence.incrementAndGet());
         var session = new ConcurrentWebSocketSessionDecorator(raw, SEND_TIME_LIMIT_MS, BUFFER_LIMIT_BYTES);
-        var sessions = inboxes.computeIfAbsent(new Inbox(userId, audience), k -> new ConcurrentHashMap<>());
-        sessions.put(raw.getId(), session);
-        if (sessions.size() > MAX_SOCKETS_PER_INBOX) {
-            sessions.values().stream()
-                    .filter(s -> !s.getId().equals(raw.getId()))
-                    .min(Comparator.comparingLong(s -> (Long) s.getAttributes().get(SEQUENCE)))
-                    .ifPresent(s -> close(s, CloseStatus.POLICY_VIOLATION.withReason("Too many connections")));
-        }
+        var evicted = new ArrayList<WebSocketSession>();
+        // Add and remove must both update the inbox atomically. Otherwise removal
+        // of the last old socket can detach the map while a new socket is added.
+        inboxes.compute(new Inbox(userId, audience), (key, existing) -> {
+            var sessions = existing == null ? new ConcurrentHashMap<String, WebSocketSession>() : existing;
+            sessions.put(raw.getId(), session);
+            if (sessions.size() > MAX_SOCKETS_PER_INBOX) {
+                sessions.values().stream()
+                        .filter(s -> !s.getId().equals(raw.getId()))
+                        .min(Comparator.comparingLong(s -> (Long) s.getAttributes().get(SEQUENCE)))
+                        .ifPresent(s -> {
+                            if (sessions.remove(s.getId(), s)) evicted.add(s);
+                        });
+            }
+            return sessions;
+        });
+        // Closing calls remove(), so do it outside ConcurrentHashMap.compute.
+        evicted.forEach(s -> close(s, CloseStatus.POLICY_VIOLATION.withReason("Too many connections")));
         return session;
     }
 

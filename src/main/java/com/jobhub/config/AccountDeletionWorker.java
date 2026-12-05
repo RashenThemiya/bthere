@@ -20,11 +20,11 @@ public class AccountDeletionWorker {
 
     @Scheduled(fixedDelayString = "${account.deletion.scan-ms:3600000}", initialDelayString = "${account.deletion.initial-delay-ms:120000}")
     public void run() {
-        for (Long id : requests.findDueIds(LocalDateTime.now(), PageRequest.of(0, 100))) {
+        for (var due : requests.findDueRequests(LocalDateTime.now(), PageRequest.of(0, 100))) {
             try {
-                deletions.processDue(id);
+                deletions.processDue(due.getRequestId(), due.getUserId());
             } catch (RuntimeException e) {
-                log.warn("Account deletion request {} could not be processed: {}", id, e.getClass().getSimpleName());
+                log.warn("Account deletion request {} could not be processed: {}", due.getRequestId(), e.getClass().getSimpleName());
             }
         }
     }
