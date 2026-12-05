@@ -72,6 +72,13 @@ resource "aws_iam_role_policy_attachment" "terraform_plan_read" {
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/ReadOnlyAccess"
 }
 
+# Applying a saved plan also refreshes resources and verifies the running ECS
+# image. This grants reads only; write permissions must be scoped separately.
+resource "aws_iam_role_policy_attachment" "terraform_apply_read" {
+  role       = aws_iam_role.terraform["apply"].name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/ReadOnlyAccess"
+}
+
 resource "aws_iam_role_policy_attachment" "terraform_apply_permissions" {
   count      = var.terraform_apply_policy_arn == "" ? 0 : 1
   role       = aws_iam_role.terraform["apply"].name
