@@ -1,6 +1,15 @@
 name: Build and deploy staging to ECS
 
 on:
+  push:
+    branches:
+      - master
+    paths-ignore:
+      - 'infrastructure/**'
+      - 'docs/**'
+      - '**/*.md'
+      - '.github/workflows/docker-publish.yml'
+      - '.github/workflows/terraform-staging.yml'
   workflow_dispatch:
 
 permissions:

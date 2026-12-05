@@ -51,11 +51,21 @@ data "aws_iam_policy_document" "github_ecs_staging" {
   statement {
     sid = "StagingTaskDefinitions"
     actions = [
-      "ecs:DescribeTaskDefinition",
       "ecs:RegisterTaskDefinition",
       "ecs:TagResource"
     ]
     resources = ["arn:${data.aws_partition.current.partition}:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:task-definition/bthere-staging-app:*"]
+  }
+  # ECS does not support resource-level permissions for DescribeTaskDefinition.
+  statement {
+    sid       = "DescribeTaskDefinitionsInRegion"
+    actions   = ["ecs:DescribeTaskDefinition"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [var.aws_region]
+    }
   }
   statement {
     sid       = "StagingService"
