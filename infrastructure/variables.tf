@@ -56,8 +56,9 @@ variable "image_tag" {
 }
 
 variable "google_client_id" {
-  description = "Google OAuth client ID accepted by the API."
+  description = "Optional Google OAuth client ID accepted by the API; leave empty to disable Google sign-in."
   type        = string
+  default     = ""
 }
 
 variable "ses_from_email" {

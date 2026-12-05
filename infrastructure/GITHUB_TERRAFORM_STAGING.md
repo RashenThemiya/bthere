@@ -32,7 +32,7 @@ Add these **repository variables** under Settings → Secrets and variables → 
 | `TF_HOSTED_ZONE_ID` | Existing authoritative public zone ID, provided for Sunlit Servers as `Z0671383GZ1EQ1KA37PE`; verify its domain, account, and delegation |
 | `TF_APPLICATION_SECRET_ARN` | ARN of the application JSON secret in Secrets Manager |
 | `TF_IMAGE_TAG` | Existing immutable ECR image tag, coordinated with ECS deployments |
-| `TF_GOOGLE_CLIENT_ID` | Application Google OAuth client ID |
+| `TF_GOOGLE_CLIENT_ID` | Optional Google OAuth client ID; leave unset to disable Google sign-in |
 | `TF_SES_FROM_EMAIL` | Verified SES sender address |
 | `TF_SES_IDENTITY_ARN` | Verified SES identity ARN in Mumbai |
 

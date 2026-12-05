@@ -15,8 +15,10 @@ For GitHub-driven staging plans and reviewed applies, see [the Terraform automat
 After backend setup and the remaining prerequisites are complete, a staging plan can be generated as follows. This is not an instruction to apply the incomplete infrastructure:
 
 ```sh
-terraform plan -var-file=staging.tfvars -var='application_secret_arn=ARN' -var='image_tag=COMMIT_SHA' -var='google_client_id=CLIENT_ID' -var='ses_from_email=VERIFIED_EMAIL' -var='ses_identity_arn=IDENTITY_ARN'
+terraform plan -var-file=staging.tfvars -var='application_secret_arn=ARN' -var='image_tag=COMMIT_SHA' -var='ses_from_email=VERIFIED_EMAIL' -var='ses_identity_arn=IDENTITY_ARN'
 ```
+
+With an application image that supports optional Google sign-in, leaving `google_client_id` empty disables Google login; its endpoint returns HTTP 503 until a real client ID is configured. Older images may require the ID and fail to start without it. Other login methods remain available.
 
 Never commit state files or secret values. The configured backend key is for staging only. Production needs a separate backend configuration and state, and ideally a separate AWS account.
 
