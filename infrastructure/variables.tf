@@ -1,0 +1,92 @@
+variable "aws_region" {
+  description = "AWS region."
+  type        = string
+  default     = "ap-south-1"
+}
+
+variable "project_name" {
+  description = "Resource name prefix."
+  type        = string
+  default     = "bthere"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.project_name)) && length(var.project_name) <= 30
+    error_message = "Use 1-30 lowercase letters, numbers or hyphens, starting with a letter."
+  }
+}
+
+variable "environment" {
+  description = "Deployment environment."
+  type        = string
+  default     = "staging"
+  validation {
+    condition     = contains(["staging", "production"], var.environment)
+    error_message = "Environment must be staging or production."
+  }
+}
+
+variable "hosted_zone_id" {
+  description = "ID of the existing public Route 53 hosted zone for bthere.site."
+  type        = string
+}
+
+variable "api_domain" {
+  description = "API hostname in the existing public hosted zone. Use a separate hostname for each environment."
+  type        = string
+  default     = "staging-api.bthere.site"
+}
+
+variable "waf_rate_limit" {
+  description = "Maximum requests per IP in the five-minute WAF evaluation window."
+  type        = number
+  default     = 2000
+  validation {
+    condition     = var.waf_rate_limit >= 10 && floor(var.waf_rate_limit) == var.waf_rate_limit
+    error_message = "The WAF rate limit must be a whole number of at least 10."
+  }
+}
+
+variable "application_secret_arn" {
+  description = "Secrets Manager ARN containing application environment keys as a JSON object."
+  type        = string
+}
+
+variable "image_tag" {
+  description = "Existing immutable ECR image tag. Push the image before starting the service."
+  type        = string
+}
+
+variable "google_client_id" {
+  description = "Google OAuth client ID accepted by the API."
+  type        = string
+}
+
+variable "ses_from_email" {
+  description = "Verified SES sender address in the configured region."
+  type        = string
+}
+
+variable "ses_identity_arn" {
+  description = "ARN of the verified SES identity permitted to send email."
+  type        = string
+}
+
+variable "cache_auth_token" {
+  description = "Valkey AUTH token; supply securely at runtime."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+  validation {
+    condition     = can(regex("^[A-Za-z0-9]{32,128}$", var.cache_auth_token))
+    error_message = "The cache AUTH token must contain 32-128 ASCII letters and digits."
+  }
+}
+
+variable "cache_auth_token_version" {
+  description = "Increment when deliberately rotating the cache AUTH token."
+  type        = number
+  default     = 1
+  validation {
+    condition     = var.cache_auth_token_version >= 1 && floor(var.cache_auth_token_version) == var.cache_auth_token_version
+    error_message = "The cache AUTH token version must be a positive integer."
+  }
+}
