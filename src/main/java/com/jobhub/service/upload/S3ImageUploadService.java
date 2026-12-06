@@ -28,6 +28,8 @@ import org.w3c.dom.NodeList;
 public class S3ImageUploadService {
 
     private static final long MAX_IMAGE_BYTES = 10L * 1024L * 1024L;
+    /** Admin assets get a fresh UUID key per upload, so their bytes never change. */
+    static final String PUBLIC_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable";
     private static final Map<String, String> EXTENSIONS = Map.of(
             "image/jpeg", ".jpg",
             "image/png", ".png",
@@ -65,13 +67,16 @@ public class S3ImageUploadService {
                     "Image content does not match its JPG, PNG, WebP or SVG content type");
         }
 
-        PutObjectRequest request = PutObjectRequest.builder()
+        PutObjectRequest.Builder request = PutObjectRequest.builder()
                 .bucket(requireBucket())
                 .key(key)
                 .contentType(contentType)
-                .contentLength(file.getSize())
-                .build();
-        s3Client.putObject(request, RequestBody.fromBytes(imageBytes));
+                .contentLength(file.getSize());
+        if ("service-icons".equals(keyPrefix)) {
+            // Same rule as the public icon endpoint, for URLs served straight from S3 or a CDN.
+            request.cacheControl(PUBLIC_ASSET_CACHE_CONTROL);
+        }
+        s3Client.putObject(request.build(), RequestBody.fromBytes(imageBytes));
 
         return new FileUploadResponse(
                 key,

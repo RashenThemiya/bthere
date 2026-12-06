@@ -23,7 +23,9 @@ public class PublicServiceIconController {
         var icon = service.load(file);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(icon.contentType()))
-                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePublic())
+                // Every upload gets a new random file name, so a URL's bytes never change:
+                // clients may keep it for a year and must never revalidate it.
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Content-Security-Policy", "default-src 'none'; sandbox")
                 .header("Content-Disposition", "inline")

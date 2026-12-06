@@ -69,6 +69,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/payments/payhere/booking-notify").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/public/profile-photos/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/public/service-icons/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/icon-manifest").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/markets/*/banners").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/legal-documents/current").permitAll()
                         .requestMatchers(
