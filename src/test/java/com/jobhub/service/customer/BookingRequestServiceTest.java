@@ -46,6 +46,7 @@ class BookingRequestServiceTest {
     @Mock com.jobhub.repository.finance.PaymentInstrumentRepository instruments;
     @Mock LiveTrackingService tracking;
     @Mock ServiceCustomFieldRepository customFields;
+    @Mock ProviderRotation rotation;
     @Spy BookingCodeCipher codes=new BookingCodeCipher(Base64.getEncoder().encodeToString(new byte[32]));
     @Spy ObjectMapper mapper=new ObjectMapper().findAndRegisterModules();
     @InjectMocks BookingRequestService service;
@@ -180,6 +181,15 @@ class BookingRequestServiceTest {
             .thenThrow(new ConflictException("Unavailable"));
         create();assertThat(stored).extracting(BookingOffer::getProviderId).containsExactly(16L,17L);
     }
+    @Test void providersOnPenaltyHoldOrSuspendedAreSkippedAndCannotAccept() {
+        policy.setOfferGroupSize(2);candidates(4);
+        providers.findById(15L).orElseThrow().setStatus(PenaltyHold.STATUS);
+        providers.findById(16L).orElseThrow().setStatus("SUSPENDED");
+        create();assertThat(stored).extracting(BookingOffer::getProviderId).containsExactly(17L,18L);
+        providers.findById(17L).orElseThrow().setStatus(PenaltyHold.STATUS);
+        assertThatThrownBy(() -> service.accept(11L,1L)).isInstanceOf(ConflictException.class)
+                .hasMessageContaining("unpaid penalties");
+    }
     @Test void olderPolicyWritesPreserveGroupSizeAndNewWritesConfigureIt() {
         when(options.findLockedById(12L)).thenReturn(Optional.of(option));policy.setOfferGroupSize(7);
         var old=new Policy(false,120,30,120,600,new BigDecimal("50"));
@@ -212,6 +222,19 @@ class BookingRequestServiceTest {
         verifyNoInteractions(customFields);
     }
     void create(){service.create(5L,"key",input);}
+    @Test void providersTravellingToTheCustomerAreRungInRotationOrderNotByDistance() {
+        candidates(4); // search order (nearest first): 15, 16, 17, 18
+        var booking=new CreateBookingRequest(3L,12L,null,null,"PROVIDER_TO_CUSTOMER",start,start.plusHours(1),null,null,null,null,null,null,List.of(),"CARD",null);
+        input=new Create(1L,booking,new Point(new BigDecimal("6.9"),new BigDecimal("79.9")),null,null,null,null);
+        when(rotation.order(eq(12L),eq(List.of(15L,16L,17L,18L)),any())).thenReturn(List.of(18L,15L,17L,16L));
+        create();
+        assertThat(stored).extracting(BookingOffer::getProviderId).containsExactly(18L,15L,17L,16L);
+    }
+    @Test void onlineAndRouteRequestsKeepSearchOrder() {
+        candidates(3);create();
+        assertThat(stored).extracting(BookingOffer::getProviderId).containsExactly(15L,16L,17L);
+        verifyNoInteractions(rotation);
+    }
     @Test void searchLongerRediscoversPrioritizesNewProvidersAndExcludesDeclines() {
         candidates(3);create();var old=request;old.setStatus("UNMATCHED");
         stored.get(0).setStatus("DECLINED");
@@ -238,6 +261,139 @@ class BookingRequestServiceTest {
         assertThat(service.retry(5L,1L,"retry-key").requestId()).isEqualTo(result.requestId());
         verify(requests,times(2)).saveAndFlush(any());
         old.setJobId(70L);assertThatThrownBy(() -> service.retry(5L,1L,"other-key")).isInstanceOf(ConflictException.class);
+    }
+    @Test void retryWithExtraRaisesTheOfferForTheProviderOnlyAndTheAcceptedBooking() {
+        create();var old=request;old.setStatus("UNMATCHED");stored.get(0).setStatus("DECLINED");
+        when(requests.lockById(1L)).thenReturn(Optional.of(old));
+        when(bookings.estimate(any())).thenReturn(new BookingQuoteResponse(1L,"LKR",new BigDecimal("1000.00"),null,null,null,null,null));
+        var options=service.extraPayOptions(5L,1L);
+        assertThat(options.choices()).extracting(c -> c.extraAmount().toPlainString()).containsExactly("50.00","100.00","200.00");
+        when(bookings.quote(eq(5L),any())).thenReturn(new BookingQuoteResponse(1L,"LKR",new BigDecimal("1000.00"),start,start.plusHours(1),
+                null,null,null,new BigDecimal("10.00"),new BigDecimal("100.00"),new BigDecimal("900.00")));
+        candidates(2);
+        doAnswer(i -> {request=i.getArgument(0);request.setRequestId(2L);return request;}).when(requests).saveAndFlush(any());
+        when(offers.findAllByRequestIdOrderByOfferIdAsc(1L)).thenAnswer(i -> stored.stream().filter(o -> o.getRequestId().equals(1L)).toList());
+        when(offers.findAllByRequestIdOrderByOfferIdAsc(2L)).thenAnswer(i -> stored.stream().filter(o -> o.getRequestId().equals(2L)).toList());
+        when(requests.lockById(2L)).thenAnswer(i -> Optional.of(request));
+
+        var view=service.retry(5L,1L,"retry-key",new BigDecimal("100.00"));
+        assertThat(view.extraAmount()).isEqualByComparingTo("100");
+        var offer=stored.stream().filter(o -> o.getRequestId().equals(2L)).findFirst().orElseThrow();
+        assertThat(offer.getQuotedAmount()).isEqualByComparingTo("1100");
+        assertThat(offer.getPlatformFee()).isEqualByComparingTo("100");
+        assertThat(offer.getProviderEarnings()).isEqualByComparingTo("1000");
+
+        job.setExpectedAmount(new BigDecimal("1000.00"));job.setTotalAmount(new BigDecimal("1000.00"));
+        job.setPlatformFeePercentage(new BigDecimal("10.00"));job.setPlatformFee(new BigDecimal("100.00"));
+        job.setProviderEarnings(new BigDecimal("900.00"));job.setAssignedServiceProviderId(offer.getProviderId());
+        service.accept(providers.findById(offer.getProviderId()).orElseThrow().getUserId(),offer.getOfferId());
+        assertThat(job.getExpectedAmount()).isEqualByComparingTo("1100");
+        assertThat(job.getTotalAmount()).isEqualByComparingTo("1100");
+        assertThat(job.getProviderEarnings()).isEqualByComparingTo("1000");
+        assertThat(job.getPlatformFee()).isEqualByComparingTo("100");
+        assertThat(job.getExtraAmount()).isEqualByComparingTo("100");
+        assertThat(request.getQuotedAmount()).isEqualByComparingTo("1100");
+    }
+    @Test void retryCannotLowerOrExceedTheExtra() {
+        create();var old=request;old.setStatus("UNMATCHED");old.setExtraAmount(new BigDecimal("100.00"));stored.get(0).setStatus("DECLINED");
+        when(requests.lockById(1L)).thenReturn(Optional.of(old));
+        when(bookings.estimate(any())).thenReturn(new BookingQuoteResponse(1L,"LKR",new BigDecimal("1000.00"),null,null,null,null,null));
+        assertThatThrownBy(() -> service.retry(5L,1L,"k1",new BigDecimal("50.00"))).hasMessageContaining("cannot be lower");
+        assertThatThrownBy(() -> service.retry(5L,1L,"k2",new BigDecimal("500.01"))).hasMessageContaining("at most");
+        verify(requests,times(1)).saveAndFlush(any());
+    }
+    /** A paid, confirmed booking (job 70, provider 15) whose request is kept as the parent of an extension. */
+    BookingRequest confirmedParent() {
+        create();var parent=request;
+        parent.setStatus("CONFIRMED");parent.setJobId(70L);
+        job.setJobStatus("CONFIRMED");job.setPaymentStatus("PAID");job.setSchedulingModel("TIME_BASED");
+        job.setStartDatetime(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(30).withNano(0));
+        job.setExpectedEndDatetime(job.getStartDatetime().plusHours(3));
+        stored.forEach(o -> o.setStatus("ACCEPTED"));
+        lenient().when(requests.findByJobId(70L)).thenReturn(Optional.of(parent));
+        lenient().when(requests.lockByJobId(70L)).thenReturn(Optional.of(parent));
+        lenient().doAnswer(i -> {request=i.getArgument(0);request.setRequestId(2L);return request;}).when(requests).saveAndFlush(any());
+        lenient().when(offers.findAllByRequestIdOrderByOfferIdAsc(1L)).thenAnswer(i -> stored.stream().filter(o -> o.getRequestId().equals(1L)).toList());
+        lenient().when(offers.findAllByRequestIdOrderByOfferIdAsc(2L)).thenAnswer(i -> stored.stream().filter(o -> o.getRequestId().equals(2L)).toList());
+        lenient().when(requests.lockById(2L)).thenAnswer(i -> Optional.of(request));
+        return parent;
+    }
+    @Test void extensionStartsAtTheBookingEndRingsOnlyTheSameProviderForTwoMinutesWithoutNotice() {
+        var parent=confirmedParent();
+        policy.setMinimumNoticeMinutes(10000);policy.setOfferTimeoutSeconds(45);
+        var view=service.extend(5L,70L,"ext-1",new Extend(2,null));
+        assertThat(view.extendsJobId()).isEqualTo(70L);
+        assertThat(request).isNotSameAs(parent);
+        var booking=read(request);
+        assertThat(booking.startDatetime()).isEqualTo(job.getExpectedEndDatetime());
+        assertThat(booking.expectedEndDatetime()).isEqualTo(job.getExpectedEndDatetime().plusHours(2));
+        assertThat(booking.paymentMethod()).isEqualTo("CARD");
+        verify(discovery).searchForProvider(eq(5L),any(),eq(15L));
+        var offer=stored.stream().filter(o -> o.getRequestId().equals(2L)).findFirst().orElseThrow();
+        assertThat(offer.getProviderId()).isEqualTo(15L);
+        assertThat(offer.getExpiresAt()).isAfter(Instant.now().plusSeconds(110)).isBefore(Instant.now().plusSeconds(121));
+        assertThat(service.providerOffers(9L)).extracting(Offer::extendsJobId).containsExactly(70L);
+        // replay with the same key returns the same request
+        when(requests.findByUserIdAndIdempotencyKey(5L,"ext-1")).thenReturn(Optional.of(request));
+        assertThat(service.extend(5L,70L,"ext-1",new Extend(2,null)).requestId()).isEqualTo(2L);
+    }
+    private CreateBookingRequest read(BookingRequest r) {
+        try{return mapper.readValue(r.getPayloadJson(),Create.class).booking();}catch(Exception e){throw new IllegalStateException(e);}
+    }
+    @Test void extensionNeedsAPaidActiveUnfinishedBookingWithoutAnotherExtension() {
+        var parent=confirmedParent();
+        assertThatThrownBy(() -> service.extend(6L,70L,"k",new Extend(1,null))).isInstanceOf(ResourceNotFoundException.class);
+        job.setPaymentStatus("PENDING");
+        assertThatThrownBy(() -> service.extend(5L,70L,"k",new Extend(1,null))).hasMessageContaining("paid booking");
+        job.setPaymentStatus("PAID");
+        job.setExpectedEndDatetime(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+        assertThatThrownBy(() -> service.extend(5L,70L,"k",new Extend(1,null))).hasMessageContaining("end time");
+        job.setExpectedEndDatetime(LocalDateTime.now(ZoneOffset.UTC).plusHours(1));
+        var arranging=new BookingRequest();arranging.setStatus("AWAITING_CUSTOMER_CONFIRMATION");
+        when(requests.findAllByExtendsJobIdOrderByRequestIdAsc(70L)).thenReturn(List.of(arranging));
+        assertThatThrownBy(() -> service.extend(5L,70L,"k",new Extend(1,null))).hasMessageContaining("already being arranged");
+        arranging.setStatus("CONFIRMED");arranging.setJobId(71L);
+        assertThatThrownBy(() -> service.extend(5L,70L,"k",new Extend(1,null))).hasMessageContaining("extend booking 71 instead");
+        job.setSchedulingModel("ROUTE_BASED");
+        assertThatThrownBy(() -> service.extend(5L,70L,"k",new Extend(1,null))).hasMessageContaining("time-booked");
+        verify(requests,times(1)).saveAndFlush(any());
+        assertThat(parent.getStatus()).isEqualTo("CONFIRMED");
+    }
+    @Test void anUnansweredExtensionCanSearchEveryProviderWithTheNormalRingTime() {
+        confirmedParent();policy.setOfferTimeoutSeconds(45);
+        service.extend(5L,70L,"ext-1",new Extend(2,null));
+        var first=request;first.setStatus("UNMATCHED");
+        stored.stream().filter(o -> o.getRequestId().equals(2L)).forEach(o -> o.setStatus("DECLINED"));
+        when(requests.lockById(2L)).thenReturn(Optional.of(first));
+        candidates(3);
+        doAnswer(i -> {request=i.getArgument(0);request.setRequestId(3L);return request;}).when(requests).saveAndFlush(any());
+        when(offers.findAllByRequestIdOrderByOfferIdAsc(3L)).thenAnswer(i -> stored.stream().filter(o -> o.getRequestId().equals(3L)).toList());
+        service.retry(5L,2L,"ext-2");
+        assertThat(request.getExtendsJobId()).isEqualTo(70L);
+        var offers3=stored.stream().filter(o -> o.getRequestId().equals(3L)).toList();
+        assertThat(offers3).extracting(BookingOffer::getProviderId).doesNotContain(15L).isNotEmpty();
+        assertThat(offers3.get(0).getExpiresAt()).isBefore(Instant.now().plusSeconds(46));
+
+        job.setJobStatus("CANCELLED");
+        assertThatThrownBy(() -> service.retry(5L,2L,"ext-3")).hasMessageContaining("was cancelled");
+    }
+    @Test void startingASameProviderExtensionFinishesTheEarlierPartAndConfirmingItConfirmsBoth() {
+        var parent=confirmedParent();parent.setStatus("IN_PROGRESS");job.setJobStatus("IN_PROGRESS");
+        var ext=new BookingRequest();ext.setRequestId(2L);ext.setUserId(5L);ext.setJobId(71L);ext.setExtendsJobId(70L);ext.setStatus("CONFIRMED");
+        var extJob=new Job();extJob.setJobId(71L);extJob.setMarketId(1L);extJob.setAssignedServiceProviderId(15L);
+        extJob.setJobStatus("CONFIRMED");extJob.setPaymentMethod("CARD");extJob.setPaymentStatus("PAID");
+        lenient().when(jobs.lockPaymentJob(71L)).thenReturn(Optional.of(extJob));lenient().when(requests.lockByJobId(71L)).thenReturn(Optional.of(ext));
+        service.startExtension(ext,extJob);
+        assertThat(ext.getStatus()).isEqualTo("IN_PROGRESS");assertThat(extJob.getActualStartDatetime()).isNotNull();
+        assertThat(parent.getStatus()).isEqualTo("AWAITING_COMPLETION_CONFIRMATION");
+        assertThat(job.getJobStatus()).isEqualTo("AWAITING_COMPLETION_CONFIRMATION");
+        verify(events).save(argThat(e -> "EXTENSION_STARTED".equals(e.getEventType())));
+
+        ext.setStatus("AWAITING_COMPLETION_CONFIRMATION");extJob.setJobStatus("AWAITING_COMPLETION_CONFIRMATION");
+        service.confirmCompletion(5L,71L);
+        assertThat(ext.getStatus()).isEqualTo("COMPLETED");
+        assertThat(parent.getStatus()).isEqualTo("COMPLETED");
+        verify(wallets).settleCardBooking(5L,71L);verify(wallets).settleCardBooking(5L,70L);
     }
     @Test void searchLongerChecksOwnerAndCurrentAdvanceNotice() {
         create();request.setStatus("UNMATCHED");stored.get(0).setStatus("EXPIRED");
@@ -279,14 +435,15 @@ class BookingRequestServiceTest {
         assertThat(job.getPaymentStatus()).isEqualTo("SETTLED");assertThat(request.getPaymentStatus()).isEqualTo("SETTLED");
         verify(wallets,never()).settleCardBooking(any(),any());verifyNoInteractions(checkout);
     }
-    @Test void walletInsufficiencyOpensOneFifteenMinuteRetryWindowThatIsNotReset() {
+    @Test void walletInsufficiencyOpensOneThirtyMinuteRetryWindowThatIsNotReset() {
         walletInput();accepted();
         assertThat(request.getConfirmationExpiresAt()).isBefore(Instant.now().plusSeconds(121));
         doThrow(new InsufficientWalletFundsException("LKR",new BigDecimal("1000"),new BigDecimal("200"))).when(wallets).reserveRequestBooking(5L,70L);
         assertThatThrownBy(() -> service.confirmWallet(5L,1L)).isInstanceOf(InsufficientWalletFundsException.class);
         assertThat(request.getStatus()).isEqualTo("AWAITING_CUSTOMER_CONFIRMATION");assertThat(request.getPaymentStatus()).isEqualTo("FAILED");
         var retryDeadline=request.getConfirmationExpiresAt();
-        assertThat(retryDeadline).isAfter(Instant.now().plusSeconds(3590));assertThat(request.getPaymentRetryStartedAt()).isNotNull();
+        assertThat(retryDeadline).isAfter(Instant.now().plusSeconds(1790)).isBefore(Instant.now().plusSeconds(1801));
+        assertThat(request.getPaymentRetryStartedAt()).isNotNull();
         assertThat(request.getStartCode()).isNull();assertThat(job.getPaymentStatus()).isEqualTo("PENDING");
         assertThatThrownBy(() -> service.confirmWallet(5L,1L)).isInstanceOf(InsufficientWalletFundsException.class);
         assertThat(request.getConfirmationExpiresAt()).isEqualTo(retryDeadline);
@@ -496,6 +653,12 @@ class BookingRequestServiceTest {
         job.setStartDatetime(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(5));
         paying();service.notification(notification("-2","fail-1"));
         assertThat(request.getConfirmationExpiresAt()).isBefore(Instant.now().plusSeconds(301));
+    }
+    @Test void providerMayExtendUpToFiveHoursPastTheInitialDeadline() {
+        accepted();
+        assertThat(request.getPaymentDeadlineLimit()).isEqualTo(request.getConfirmationExpiresAt().plus(Duration.ofHours(5)));
+        service.extendPaymentDeadline(9L,1L,request.getPaymentDeadlineLimit());
+        assertThat(request.getConfirmationExpiresAt()).isEqualTo(request.getPaymentDeadlineLimit());
     }
     @Test void providerCanExtendUnpaidDeadlineIdempotentlyWithinLimitAndCancel() {
         accepted();assertThat(request.getConfirmationExpiresAt()).isAfter(Instant.now().plusSeconds(110));

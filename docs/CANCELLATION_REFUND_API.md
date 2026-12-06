@@ -4,11 +4,17 @@ Covers booking-request bookings (CARD or WALLET) that are paid but not started (
 Implemented locally; not deployed.
 
 - **Refunds always go to the customer's wallet**, immediately, for card and wallet payments alike.
-- **Customer cancels:** the refund policy decides the refund. The amount kept is split between the
-  provider and the platform using the policy's `retainedProviderSharePercentage`.
+- **Customer cancels:** the refund policy decides the refund. A platform fee that is not refundable stays
+  with the platform; the rest of the amount kept is split between the provider and the platform using the
+  policy's `retainedProviderSharePercentage`.
 - **Provider cancels:** the customer gets 100% back; the provider and the platform keep nothing.
 - Unpaid requests keep using the existing `POST /booking-requests/{id}/cancel`.
 - After the start code (`IN_PROGRESS`) a booking cannot be cancelled.
+- **Time-booked services (`TIME_BASED`, for example Caregiver): the customer cannot cancel once the booked
+  start time is reached.** Preview and cancel return 409 with `code: "CANCELLATION_CLOSED_AFTER_START"`.
+  Hide the customer's cancel button from the start time. If the provider never starts, the booking is
+  auto-cancelled with a full refund. Route services (rides) are unchanged. Server setting
+  `booking.cancellation.customer-blocked-after-start` (default `true`).
 
 Bookings the provider never starts are cancelled by the server with a full refund: see
 [BOOKING_AUTO_CANCEL.md](BOOKING_AUTO_CANCEL.md) (`cancelledBy: SYSTEM`).
@@ -94,7 +100,11 @@ Show the provider: "Cancelling now costs LKR 500 (Two hours rule)."
 
 **Amount.** The tier reached (same tiers and minutes-before-start as the customer refund) gives
 `providerPenaltyPercentage` and `providerPenaltyFee`: penalty = paid × percentage + fee, at most the
-paid amount. No penalty when the provider cancels within `providerPenaltyGraceMinutes` of accepting.
+paid amount. Within `providerPenaltyGraceMinutes` of accepting, the penalty is instead
+`booking.cancellation.provider-grace-penalty-percentage` of the paid amount (server setting, default **4%**;
+`0` means no penalty). The preview then shows `penaltyGraceApplied: true` and
+`penaltyTierName: "Within 5 minutes of accepting"`. Only paid bookings can be cancelled here, so an unpaid
+request never costs the provider anything.
 `penaltyCustomerSharePercentage` of the penalty goes to the customer's wallet; the rest to the platform.
 
 Example: paid 10,000, start in 5 hours → tier "Two hours" 5% → penalty 500; customer share 40% →
@@ -102,12 +112,23 @@ customer gets 200 (on top of the full 10,000 refund), platform 300.
 
 **Collection.** Taken at once from the provider's wallet `AVAILABLE` balance, customer's share
 first. What cannot be taken stays `OUTSTANDING` and is recovered automatically from the provider's
-next booking earnings. While anything is outstanding, wallet withdrawals return 409
+next booking earnings or wallet top-up. While anything is outstanding, wallet withdrawals return 409
 `"Pay the outstanding cancellation penalty of LKR {amount} before withdrawing"`.
+
+**Payment hold.** A provider who owes more than `booking.penalty.hold-limit` (server setting, default
+**LKR 1,000**) goes to `service_provider.status = PAYMENT_HOLD` until they owe **nothing**: paying part of it
+is not enough. On hold they get no new offers, cannot switch to `AVAILABLE`, and accepting returns 409 with
+`code: "PENALTY_PAYMENT_HOLD"` (`"You have unpaid penalties. Top up your wallet to pay them in full before
+taking new bookings"`). Bookings they already have carry on as normal (the customer still sees their phone).
+Topping up the wallet pays the penalties at once and, when nothing is left, the provider is `ACTIVE` again
+automatically. `GET /providers/me/penalties` returns `providerStatus: "PAYMENT_HOLD"` and `outstandingTotal`:
+show "Pay LKR {outstandingTotal} to receive bookings again" with a top-up button. Suspension wins over the hold;
+when a Super Admin reactivates a suspended provider who still owes more than the limit, they go on hold.
 
 **Suspension.** When `providerCancellationLimit` and `providerCancellationWindowDays` are set, the
 provider is suspended (`service_provider.status = SUSPENDED`) on reaching the limit within the window
-(counted per provider across bookings; waived cancellations do not count). A suspended provider gets
+(counted per provider across bookings; waived cancellations do not count; auto-cancels that charged the provider
+a no-show penalty count too). A suspended provider gets
 no new offers, and accepting returns 409 `"Your provider account is suspended; contact support"`.
 They can still log in and see their wallet and penalties. Only a Super Admin can reactivate.
 
@@ -165,9 +186,12 @@ Return the body from #2. 404 when the booking has no cancellation.
    `minimumMinutesBeforeStart` that is still reached applies. After the start time, the `0` tier applies.
 3. **Refund** = (paid amount, or paid minus platform fee when `platformFeeRefundable` is false)
    × tier `refundPercentage` − tier `cancellationFee`, never below 0.
-4. **Kept** = paid − refund. Provider gets kept × `retainedProviderSharePercentage`; the platform gets
-   the rest. When the percentage is not set, the kept amount is split like a normal booking
-   (provider earnings ÷ paid amount).
+4. **Kept** = paid − refund. When `platformFeeRefundable` is false the platform keeps the whole platform
+   fee, and only kept − platform fee is shared: the provider gets that × `retainedProviderSharePercentage`,
+   the platform the rest. When the percentage is not set, it is split like a normal booking (provider
+   earnings ÷ (paid − platform fee)). Example (Hospital Caregiver): paid 1,800, fee 180, cancelled more
+   than 6 h before at 90% → refund 1,458 (90% of 1,620), caregiver 137.70 (85% of the 162 charge),
+   platform 204.30 (180 fee + 24.30).
 
 Example: paid 10,000, platform fee 1,500, tier 50% with fee 200, platform fee refundable,
 provider share 70% → refund 4,800; kept 5,200 → provider 3,640, platform 1,560.

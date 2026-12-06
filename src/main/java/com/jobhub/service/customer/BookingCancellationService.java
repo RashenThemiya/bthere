@@ -19,6 +19,7 @@ import com.jobhub.repository.provider.ServiceProviderRepository;
 import com.jobhub.service.audit.AuditService;
 import com.jobhub.service.finance.WalletService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +34,8 @@ import java.util.Map;
  * Cancelling a paid booking request before the service starts (status CONFIRMED). Refunds always go to the
  * customer's wallet. Customer cancellations follow the refund policy captured when the booking was confirmed;
  * provider cancellations refund the customer in full and charge the provider the policy's penalty; too many
- * provider cancellations within the policy's window suspend the provider.
+ * provider cancellations within the policy's window suspend the provider. Customers of TIME_BASED bookings cannot
+ * cancel once the booked start time is reached (if the provider never starts, auto-cancel refunds them in full).
  */
 @Service
 @RequiredArgsConstructor
@@ -48,6 +50,14 @@ public class BookingCancellationService {
     private final BookingRequestService bookingRequests;
     private final AuditService audit;
     private final ProviderPenaltyRepository penalties;
+    private final PenaltyHold hold;
+
+    /** TIME_BASED bookings: the customer cannot cancel once the booked start time is reached. */
+    @Value("${booking.cancellation.customer-blocked-after-start:true}")
+    boolean customerBlockedAfterStart = true;
+    /** Penalty (% of the paid amount) when the provider cancels within the policy's grace minutes of accepting. */
+    @Value("${booking.cancellation.provider-grace-penalty-percentage:4}")
+    BigDecimal gracePenaltyPercentage = new BigDecimal("4");
 
     // ---------- customer ----------
 
@@ -56,6 +66,8 @@ public class BookingCancellationService {
         var request = customerRequest(userId, jobId);
         var job = jobs.findById(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
         requireCancellable(request, job);
+        requireNotStarted(job);
+        requireNotExtension(request);
         return RefundCalculator.customer(requirePolicy(request, job), job, minutesBeforeStart(job));
     }
 
@@ -67,6 +79,8 @@ public class BookingCancellationService {
         if (existing.isPresent()) return view(existing.get(), jobs.findById(jobId).orElseThrow());
         var job = jobs.lockPaymentJob(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
         requireCancellable(request, job);
+        requireNotStarted(job);
+        requireNotExtension(request);
         var quote = RefundCalculator.customer(requirePolicy(request, job), job, minutesBeforeStart(job));
         requireExpected(input, quote);
         Long providerUserId = providerUserId(job);
@@ -109,27 +123,7 @@ public class BookingCancellationService {
             throw new ConflictException("The penalty changed to " + quote.penaltyAmount() + "; review it and try again");
         request.setOutcomeReason("PROVIDER_CANCELLED");
         bookingRequests.cancelConfirmed(request, null, null);
-        var row = settle(request, job, quote, userId, input);
-        row.setPenaltyAmount(quote.penaltyAmount());
-        if (quote.penaltyAmount().signum() > 0) {
-            var penalty = new ProviderPenalty();
-            penalty.setJobId(jobId); penalty.setCancellationId(row.getCancellationId());
-            penalty.setServiceProviderId(provider.getServiceProviderId()); penalty.setProviderUserId(userId);
-            penalty.setCustomerUserId(request.getUserId()); penalty.setCurrencyCode(quote.currencyCode());
-            penalty.setPenaltyAmount(quote.penaltyAmount()); penalty.setCustomerShareAmount(quote.penaltyCustomerAmount());
-            penalty.setCollectedAmount(BigDecimal.ZERO.setScale(2)); penalty.setCustomerPaidAmount(BigDecimal.ZERO.setScale(2));
-            penalty.setPenaltyPercentage(quote.penaltyPercentage()); penalty.setPenaltyFee(quote.penaltyFee());
-            penalty.setTierName(quote.penaltyTierName()); penalty.setRefundPolicyId(quote.refundPolicyId());
-            penalty.setRefundPolicyVersion(quote.refundPolicyVersion()); penalty.setStatus("OUTSTANDING");
-            penalty = penalties.saveAndFlush(penalty);
-            row.setPenaltyId(penalty.getPenaltyId());
-            wallets.collectProviderPenalty(penalty.getPenaltyId(), userId);
-        }
-        row = cancellations.saveAndFlush(row);
-        if (suspendIfOverLimit(provider, policy, userId)) {
-            row.setProviderSuspended(true);
-            row = cancellations.saveAndFlush(row);
-        }
+        var row = chargePenalty(settle(request, job, quote, userId, input), request, provider, quote, userId);
         var result = view(row, job);
         audit.record(userId, "PROVIDER_CANCELLED_PAID_BOOKING", "JOB", jobId, null, result);
         return result;
@@ -151,10 +145,42 @@ public class BookingCancellationService {
 
     // ---------- internals ----------
 
+    /**
+     * Records the quote's penalty (if any) against the cancellation, collects what the provider's wallet allows,
+     * suspends the provider at the policy's cancellation limit and applies the penalty payment hold. Used by provider
+     * cancellations and by auto-cancel of a provider who never showed up.
+     */
+    JobCancellation chargePenalty(JobCancellation row, BookingRequest request, ServiceProvider provider, Quote quote, Long actorUserId) {
+        Long providerUserId = provider.getUserId();
+        row.setPenaltyAmount(quote.penaltyAmount());
+        if (quote.penaltyAmount().signum() > 0) {
+            var penalty = new ProviderPenalty();
+            penalty.setJobId(row.getJobId()); penalty.setCancellationId(row.getCancellationId());
+            penalty.setServiceProviderId(provider.getServiceProviderId()); penalty.setProviderUserId(providerUserId);
+            penalty.setCustomerUserId(request.getUserId()); penalty.setCurrencyCode(quote.currencyCode());
+            penalty.setPenaltyAmount(quote.penaltyAmount()); penalty.setCustomerShareAmount(quote.penaltyCustomerAmount());
+            penalty.setCollectedAmount(BigDecimal.ZERO.setScale(2)); penalty.setCustomerPaidAmount(BigDecimal.ZERO.setScale(2));
+            penalty.setPenaltyPercentage(quote.penaltyPercentage()); penalty.setPenaltyFee(quote.penaltyFee());
+            penalty.setTierName(quote.penaltyTierName()); penalty.setRefundPolicyId(quote.refundPolicyId());
+            penalty.setRefundPolicyVersion(quote.refundPolicyVersion()); penalty.setStatus("OUTSTANDING");
+            penalty = penalties.saveAndFlush(penalty);
+            row.setPenaltyId(penalty.getPenaltyId());
+            wallets.collectProviderPenalty(penalty.getPenaltyId(), actorUserId);
+        }
+        row = cancellations.saveAndFlush(row);
+        var policy = quote.refundPolicyId() == null ? null : policies.findById(quote.refundPolicyId()).orElse(null);
+        if (suspendIfOverLimit(provider, policy, providerUserId)) {
+            row.setProviderSuspended(true);
+            row = cancellations.saveAndFlush(row);
+        }
+        hold.update(providerUserId);
+        return row;
+    }
+
     private Quote providerQuote(RefundPolicy policy, Job job) {
         long sinceAccepted = job.getCreatedAt() == null ? Long.MAX_VALUE
                 : Duration.between(job.getCreatedAt(), LocalDateTime.now()).toMinutes();
-        return RefundCalculator.provider(policy, job, minutesBeforeStart(job), sinceAccepted);
+        return RefundCalculator.provider(policy, job, minutesBeforeStart(job), sinceAccepted, gracePenaltyPercentage);
     }
 
     /**
@@ -166,11 +192,12 @@ public class BookingCancellationService {
             return false;
         long count = cancellations.countProviderCancellationsSince(userId,
                 LocalDateTime.now().minusDays(policy.getProviderCancellationWindowDays()));
-        if (count < policy.getProviderCancellationLimit() || !"ACTIVE".equals(provider.getStatus())) return false;
+        String before = provider.getStatus();
+        if (count < policy.getProviderCancellationLimit() || !PenaltyHold.worksExistingBookings(before)) return false;
         provider.setStatus("SUSPENDED");
         providers.save(provider);
         audit.record(null, "PROVIDER_SUSPENDED_FOR_CANCELLATIONS", "SERVICE_PROVIDER", provider.getServiceProviderId(),
-                Map.of("status", "ACTIVE"), Map.of("status", "SUSPENDED", "cancellations", count,
+                Map.of("status", before), Map.of("status", "SUSPENDED", "cancellations", count,
                         "limit", policy.getProviderCancellationLimit(), "windowDays", policy.getProviderCancellationWindowDays()));
         return true;
     }
@@ -203,6 +230,21 @@ public class BookingCancellationService {
         if (!paid) throw new ConflictException("Only a paid booking that has not started can be cancelled");
     }
 
+    /** A paid extension cannot be cancelled by the customer (it is refunded in full if its booking is cancelled). */
+    private void requireNotExtension(BookingRequest request) {
+        if (request.getExtendsJobId() != null)
+            throw new ConflictException("A paid extension cannot be cancelled", "EXTENSION_NOT_CANCELLABLE");
+    }
+
+    /** TIME_BASED bookings cannot be cancelled by the customer once the booked start time is reached. */
+    private void requireNotStarted(Job job) {
+        if (!customerBlockedAfterStart || job.getSchedulingModel() != null && !"TIME_BASED".equals(job.getSchedulingModel())) return;
+        Duration untilStart = timeUntilStart(job);
+        if (untilStart.isNegative() || untilStart.isZero())
+            throw new ConflictException("This booking has reached its start time and can no longer be cancelled. If the provider"
+                    + " does not start the service, it is cancelled automatically with a full refund.", "CANCELLATION_CLOSED_AFTER_START");
+    }
+
     private void requireExpected(Cancel input, Quote quote) {
         if (input.expectedRefundAmount() != null && input.expectedRefundAmount().compareTo(quote.refundAmount()) != 0)
             throw new ConflictException("The refund amount changed to " + quote.refundAmount() + "; review it and try again");
@@ -221,8 +263,12 @@ public class BookingCancellationService {
     }
 
     private long minutesBeforeStart(Job job) {
+        return timeUntilStart(job).toMinutes();
+    }
+
+    private Duration timeUntilStart(Job job) {
         var zone = ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
-        return Duration.between(Instant.now(), job.getStartDatetime().atZone(zone).toInstant()).toMinutes();
+        return Duration.between(Instant.now(), job.getStartDatetime().atZone(zone).toInstant());
     }
 
     private BookingRequest customerRequest(Long userId, Long jobId) {

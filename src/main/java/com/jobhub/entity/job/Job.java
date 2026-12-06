@@ -61,6 +61,9 @@ public class Job extends AuditedEntity {
     private BigDecimal platformFeePercentage;
     private BigDecimal providerEarnings;
     private BigDecimal totalAmount;
+    /** Customer's extra for this booking; included in expected/total amount and providerEarnings, no platform fee. */
+    @Column(precision = 12, scale = 2)
+    private BigDecimal extraAmount;
     private String jobStatus;
     private String paymentMethod;
     private String paymentStatus;

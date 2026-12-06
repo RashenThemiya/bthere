@@ -8,7 +8,8 @@ import java.time.Instant;
 @Entity @Table(name = "booking_request", indexes = {
         @Index(name="idx_booking_request_status",columnList="status,expires_at"),
         @Index(name="idx_booking_request_confirmation",columnList="status,confirmation_expires_at"),
-        @Index(name="idx_booking_request_payment",columnList="status,payment_started_at")}, uniqueConstraints = {
+        @Index(name="idx_booking_request_payment",columnList="status,payment_started_at"),
+        @Index(name="idx_booking_request_extends",columnList="extends_job_id")}, uniqueConstraints = {
         @UniqueConstraint(name = "uk_booking_request_key", columnNames = {"user_id", "idempotency_key"}),
         @UniqueConstraint(name = "uk_booking_request_order", columnNames = "payment_order_id")})
 @Getter @Setter @NoArgsConstructor
@@ -32,6 +33,11 @@ public class BookingRequest extends AuditedEntity {
     @Column(precision=5,scale=2) private java.math.BigDecimal platformFeePercentage;
     private java.math.BigDecimal platformFee;
     private java.math.BigDecimal providerEarnings;
+    /** Extra the customer added on retry; already included in quotedAmount and providerEarnings, never charged a fee. */
+    @Column(precision = 12, scale = 2)
+    private java.math.BigDecimal extraAmount;
+    /** Set when this request extends an existing booking (that job id); its job starts at that booking's end. */
+    private Long extendsJobId;
     private String currencyCode;
     @Column(unique=true) private Long jobId;
     private Instant expiresAt;

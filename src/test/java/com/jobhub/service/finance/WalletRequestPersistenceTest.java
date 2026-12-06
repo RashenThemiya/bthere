@@ -218,6 +218,6 @@ class WalletRequestPersistenceTest {
             new BookingCodeCipher(validKey?Base64.getEncoder().encodeToString(new byte[32]):"invalid"),new ObjectMapper().findAndRegisterModules(),audit,walletService,
             mockMode?new com.jobhub.payments.MockPaymentGateway():mock(com.jobhub.payments.PaymentGateway.class),
             mockMode?repos.getRepository(PaymentInstrumentRepository.class):mock(PaymentInstrumentRepository.class),
-            mock(com.jobhub.service.customer.LiveTrackingService.class),mock(com.jobhub.repository.provider.ServiceCustomFieldRepository.class));
+            mock(com.jobhub.service.customer.LiveTrackingService.class),mock(com.jobhub.repository.provider.ServiceCustomFieldRepository.class),mock(com.jobhub.service.customer.ProviderRotation.class));
     }
 }

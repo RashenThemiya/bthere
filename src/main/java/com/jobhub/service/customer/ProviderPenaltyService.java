@@ -28,6 +28,7 @@ public class ProviderPenaltyService {
     private final ServiceProviderRepository providers;
     private final WalletService wallets;
     private final AuditService audit;
+    private final PenaltyHold hold;
 
     @Transactional(readOnly = true)
     public PenaltySummary mine(Long userId) {
@@ -62,10 +63,14 @@ public class ProviderPenaltyService {
             c.setPenaltyWaived(true);
             cancellations.save(c);
         });
+        hold.update(penalty.getProviderUserId());
         return BookingCancellationService.penaltyView(penalty);
     }
 
-    /** Lifts a cancellation suspension; the provider receives offers again. */
+    /**
+     * Lifts a cancellation suspension; the provider receives offers again, unless they owe more than the penalty hold
+     * limit, in which case they go on PAYMENT_HOLD until the debt is paid.
+     */
     @Transactional
     public Map<String, Object> reactivate(Long actorId, Long serviceProviderId, String note) {
         var provider = providers.findById(serviceProviderId)
@@ -76,6 +81,7 @@ public class ProviderPenaltyService {
         providers.save(provider);
         audit.record(actorId, "PROVIDER_REACTIVATED", "SERVICE_PROVIDER", serviceProviderId, Map.of("status", "SUSPENDED"),
                 note == null || note.isBlank() ? Map.of("status", "ACTIVE") : Map.of("status", "ACTIVE", "note", note.trim()));
-        return Map.of("serviceProviderId", serviceProviderId, "status", "ACTIVE");
+        String status = hold.update(provider.getUserId());
+        return Map.of("serviceProviderId", serviceProviderId, "status", status == null ? "ACTIVE" : status);
     }
 }

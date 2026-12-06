@@ -116,6 +116,33 @@ class MarketServiceOfferingServiceTest {
         offering.setCurrencyCode("LKR");
         return offering;
     }
+    @Test void tieredHourlyRateNeedsTheFirstHourPriceAndRejectsRouteFields() {
+        var offering = offering(); offering.setServiceProviderTypeId(3L);
+        var option = new com.jobhub.entity.provider.ServiceOption();
+        option.setOptionId(44L); option.setServiceProviderTypeId(3L); option.setSchedulingModel("TIME_BASED");
+        when(offeringRepository.findLockedById(7L)).thenReturn(Optional.of(offering));
+        when(optionRepository.findByOptionIdAndServiceProviderTypeId(44L, 3L)).thenReturn(Optional.of(option));
+        when(optionRepository.findLockedById(44L)).thenReturn(Optional.of(option));
+        when(rateRepository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> {
+            JobRate rate = i.getArgument(0); rate.setRateId(9L); return rate;
+        });
+
+        var response = service.addRate(1L, 7L, new com.jobhub.dto.market.CreateJobRateRequest(
+                "hourly_tiered", 60, new BigDecimal("150"), null, null, 44L,
+                new BigDecimal("1500"), null, null, null, null, null, null));
+        assertThat(response.billingType()).isEqualTo("HOURLY_TIERED");
+        assertThat(response.baseFare()).isEqualByComparingTo("1500");
+        assertThat(response.rate()).isEqualByComparingTo("150");
+
+        assertThatIllegalArgumentException().isThrownBy(() -> service.addRate(1L, 7L,
+                new com.jobhub.dto.market.CreateJobRateRequest("HOURLY_TIERED", 60, new BigDecimal("150"), null, null, 44L,
+                        null, null, null, null, null, null, null))).withMessageContaining("baseFare");
+        assertThatIllegalArgumentException().isThrownBy(() -> service.addRate(1L, 7L,
+                new com.jobhub.dto.market.CreateJobRateRequest("HOURLY_TIERED", 60, new BigDecimal("150"), null, null, 44L,
+                        new BigDecimal("1500"), new BigDecimal("10"), null, null, null, null, null)))
+                .withMessageContaining("pricePerKm");
+    }
+
     @Test void rateConfigurationStoresAndReturnsPercentageAndRejectsInvalidValues() {
         when(offeringRepository.findLockedById(7L)).thenReturn(Optional.of(offering()));
         when(rateRepository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> {

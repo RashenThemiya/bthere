@@ -48,13 +48,30 @@ class RefundCalculatorTest {
         assertThat(quote.platformAmount()).isEqualByComparingTo("1560");
     }
 
-    @Test void nonRefundablePlatformFeeAndDefaultSplitFollowBookingRatio() {
+    @Test void nonRefundablePlatformFeeStaysWithThePlatformAndDefaultSplitFollowsBookingRatio() {
         var quote = RefundCalculator.customer(policy, job, 300);
-        // 50% of (10,000 - 1,500) minus 200
+        // 50% of (10,000 - 1,500) minus 200; the provider's normal share of the non-fee part is 8,500 / 8,500
         assertThat(quote.refundAmount()).isEqualByComparingTo("4050");
-        assertThat(quote.providerAmount()).isEqualByComparingTo("5057.50");
-        assertThat(quote.platformAmount()).isEqualByComparingTo("892.50");
+        assertThat(quote.providerAmount()).isEqualByComparingTo("4450");
+        assertThat(quote.platformAmount()).isEqualByComparingTo("1500");
         assertThat(quote.refundAmount().add(quote.providerAmount()).add(quote.platformAmount())).isEqualByComparingTo("10000");
+    }
+
+    @Test void hospitalCaregiverExampleKeepsTheWholeFeeAndSplitsOnlyTheCancellationCharge() {
+        job.setExpectedAmount(new BigDecimal("1800.00")); job.setPlatformFee(new BigDecimal("180.00"));
+        job.setProviderEarnings(new BigDecimal("1620.00"));
+        policy.replaceTiers(List.of(tier("More than 6 hours", 360, "90", "0"), tier("3 to 6 hours", 180, "75", "0"),
+                tier("Under 3 hours", 0, "60", "0")));
+        policy.setRetainedProviderSharePercentage(new BigDecimal("85"));
+        var quote = RefundCalculator.customer(policy, job, 400);
+        assertThat(quote.refundAmount()).isEqualByComparingTo("1458.00");   // 90% of 1,620
+        assertThat(quote.providerAmount()).isEqualByComparingTo("137.70");  // 85% of the 162 charge
+        assertThat(quote.platformAmount()).isEqualByComparingTo("204.30");  // 180 fee + 15% of 162
+
+        var noShow = RefundCalculator.customerNoShow(policy, job, new BigDecimal("50"), new BigDecimal("85"), -60);
+        assertThat(noShow.refundAmount()).isEqualByComparingTo("810.00");   // 50% of 1,620
+        assertThat(noShow.providerAmount()).isEqualByComparingTo("688.50"); // 85% of 810
+        assertThat(noShow.platformAmount()).isEqualByComparingTo("301.50"); // 180 fee + 15% of 810
     }
 
     @Test void lateOrAlreadyStartedCancellationKeepsEverythingAndFeeNeverMakesRefundNegative() {

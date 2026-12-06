@@ -29,8 +29,16 @@ AWAITING_COMPLETION_CONFIRMATION → customer confirms → COMPLETED.
 
 The option's existing providerSelectionMode controls DIRECT_REQUEST versus
 OPEN_REQUEST. DIRECT_REQUEST contacts only the selected provider. OPEN_REQUEST
-offers sequentially to distinct eligible providers ordered by the existing
-search distance. This is scheduled coverage matching, not live GPS/ETA matching.
+offers to distinct eligible providers in groups of the policy's offerGroupSize.
+Time-based PROVIDER_TO_CUSTOMER requests (the provider travels to the customer
+inside a coverage area they declared, e.g. Hospital Caregiver) use rating-weighted
+rotation: providers never offered first (lowest provider id first), then everyone
+else by (seconds since their latest offer expired) x (rating boost). The rating is
+the provider's average for the option blended with five 4.0 ratings; boost is 2 at
+4.5+, 1.5 at 4.0+, 1 at 3.5+, otherwise 0.5. Route-based, ONLINE and CUSTOMER_TO_PROVIDER
+requests keep the search distance order. Providers already contacted by an earlier
+attempt of a search-longer retry still come last. This is scheduled coverage
+matching, not live GPS/ETA matching.
 The first 100 search candidate rows form the bounded open-request queue; fixed
 venue rows are deduplicated to one offer per provider. Direct targets are filtered
 before pagination. No automatic switch from direct to open mode occurs.
@@ -67,6 +75,46 @@ New providers are prioritized; declined providers are excluded and other contact
 providers have a 120-second post-deadline cooldown. See
 [Search longer contract](BOOKING_SEARCH_LONGER_API.md) for responses/errors.
 Implemented locally; deployment is not verified.
+
+### Add extra when searching again
+
+When a search ends `UNMATCHED`, the customer can add an extra amount to attract caregivers. The extra goes
+**entirely to the provider** (no platform fee) and is part of what the customer pays.
+
+1. `GET /api/v1/customers/me/booking-requests/{id}/extra-pay-options`
+
+   ```json
+   {"requestId": 41, "available": true, "currencyCode": "LKR", "baseAmount": 1800.00,
+    "currentExtraAmount": 0.00,
+    "choices": [{"percentage": 5.00, "extraAmount": 90.00, "totalAmount": 1890.00},
+                {"percentage": 10.00, "extraAmount": 180.00, "totalAmount": 1980.00},
+                {"percentage": 20.00, "extraAmount": 360.00, "totalAmount": 2160.00}],
+    "customAllowed": true, "minimumExtraAmount": 0.00, "maximumExtraAmount": 900.00}
+   ```
+
+   Show one button per choice ("+5% · Rs 90"), and a "Custom" field when `customAllowed` (between
+   `minimumExtraAmount` and `maximumExtraAmount`). `available: false` (request not `UNMATCHED`, or turned off for
+   the service): show only the plain "Search again". Amounts are rounded to whole rupees.
+2. `POST /api/v1/customers/me/booking-requests/{id}/retry` with `Idempotency-Key` and an optional body
+   `{"extraAmount": 180.00}`: the **total** extra for this search. No body keeps the previous search's extra.
+   On a later failure the extra can be raised but **not lowered**; choices at or below the current extra are not
+   offered.
+   `400`: lower than before ("The extra cannot be lower than the LKR 180.00 already offered"), above the maximum
+   ("The extra can be at most LKR 900.00"), not a suggested amount when custom is off, or the feature is off.
+3. Ringing caregivers see the higher `expectedAmount` and `providerEarnings` in the offer. The booking-request view
+   has `extraAmount`; `expectedAmount` already includes it. Refund and cancellation rules apply to the whole paid
+   amount, extra included. For WALLET payments the wallet must cover price + extra.
+
+**Admin (SUPER_ADMIN), per service option:**
+`GET /api/v1/admin/service-options/{optionId}/extra-pay-settings` and `PUT` with
+
+```json
+{"enabled": true, "percentages": [5, 10, 20], "customAllowed": true, "maxPercentage": 50}
+```
+
+`percentages`: 1–5 different values, 0.01–100, none above `maxPercentage`. Stored in MySQL
+(`booking_request_policy`, migration V003); defaults 5 / 10 / 20, custom allowed, maximum 50%. 404 when the
+option has no booking-request policy.
 
 ## Grouped OPEN_REQUEST dispatch
 

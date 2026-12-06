@@ -20,6 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.Set;
 
 @Service @RequiredArgsConstructor
@@ -190,9 +191,10 @@ public class MarketServiceOfferingService {
                 throw new IllegalArgumentException(
                         "ROUTE_BASED pricing requires baseFare, pricePerKm and minimumFare");
         } else {
-            if (!Set.of("HOURLY", "DAILY", "FIXED").contains(billingType) || request.rate() == null)
+            if (!ServicePricingService.TIME_BILLING_TYPES.contains(billingType) || request.rate() == null)
                 throw new IllegalArgumentException(
-                        "TIME_BASED pricing requires billingType HOURLY, DAILY or FIXED and rate");
+                        "TIME_BASED pricing requires billingType HOURLY, DAILY, FIXED or HOURLY_TIERED and rate");
+            validateTiered(billingType, request.baseFare(), request.pricePerKm(), request.minimumFare());
         }
         boolean anyArea = request.geographicalAreaName() != null || request.areaLatitude() != null
                 || request.areaLongitude() != null || request.areaRadiusKm() != null;
@@ -204,6 +206,15 @@ public class MarketServiceOfferingService {
             throw new IllegalArgumentException(
                     "Geographical override requires area name, latitude, longitude and radius");
         return option;
+    }
+
+    /** HOURLY_TIERED uses baseFare for the first block of each day and rate for every further block. */
+    private static void validateTiered(String billingType, BigDecimal baseFare, BigDecimal pricePerKm, BigDecimal minimumFare) {
+        if (!ServicePricingService.HOURLY_TIERED.equals(billingType)) return;
+        if (baseFare == null)
+            throw new IllegalArgumentException("HOURLY_TIERED pricing requires baseFare (the first block price) and rate (each further block)");
+        if (pricePerKm != null || minimumFare != null)
+            throw new IllegalArgumentException("HOURLY_TIERED pricing does not accept pricePerKm or minimumFare");
     }
 
     private ServiceOption validateUpdateRate(
@@ -238,12 +249,14 @@ public class MarketServiceOfferingService {
                         "ROUTE_BASED pricing does not accept rate or durationMinutes");
             }
         } else {
-            if (!Set.of("HOURLY", "DAILY", "FIXED").contains(billingType)
+            if (!ServicePricingService.TIME_BILLING_TYPES.contains(billingType)
                     || request.rate() == null) {
                 throw new IllegalArgumentException(
-                        "TIME_BASED pricing requires billingType HOURLY, DAILY or FIXED and rate");
+                        "TIME_BASED pricing requires billingType HOURLY, DAILY, FIXED or HOURLY_TIERED and rate");
             }
-            if (request.baseFare() != null
+            if (ServicePricingService.HOURLY_TIERED.equals(billingType)) {
+                validateTiered(billingType, request.baseFare(), request.pricePerKm(), request.minimumFare());
+            } else if (request.baseFare() != null
                     || request.pricePerKm() != null
                     || request.minimumFare() != null) {
                 throw new IllegalArgumentException(

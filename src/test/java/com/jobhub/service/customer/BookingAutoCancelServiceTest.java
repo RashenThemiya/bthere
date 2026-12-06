@@ -88,7 +88,11 @@ class BookingAutoCancelServiceTest {
         when(providers.findById(8L)).thenReturn(Optional.of(provider));
         var row = new JobCancellation(); row.setCancellationId(3L);
         when(bookingCancellations.settle(any(), any(), any(), any(), any())).thenReturn(row);
+        when(bookingCancellations.chargePenalty(any(), any(), any(), any(), any())).thenAnswer(i -> i.getArgument(0));
+        this.provider = provider;
     }
+
+    ServiceProvider provider;
 
     @Test
     void unstartedPaidBookingIsCancelledAfterTheGraceWithAFullRefundAndNoFee() {
@@ -106,6 +110,38 @@ class BookingAutoCancelServiceTest {
         assertThat(quote.getValue().refundDestination()).isEqualTo("WALLET");
         assertThat(input.getValue().reason()).isEqualTo("PROVIDER_DID_NOT_START");
         verify(audit).record(isNull(), eq("BOOKING_AUTO_CANCELLED"), eq("JOB"), eq(70L), isNull(), any());
+    }
+
+    @Test
+    void providerWhoNeverShowedUpOwesTheNoShowPenalty() {
+        job.setSchedulingModel("TIME_BASED");
+        assertThat(service.cancelIfDue(70L)).isTrue();
+
+        var quote = ArgumentCaptor.forClass(Quote.class);
+        verify(bookingCancellations).chargePenalty(any(), eq(request), eq(provider), quote.capture(), isNull());
+        assertThat(quote.getValue().refundAmount()).isEqualByComparingTo("5000.00");
+        assertThat(quote.getValue().penaltyAmount()).isEqualByComparingTo("2500.00");
+        assertThat(quote.getValue().penaltyPercentage()).isEqualByComparingTo("50");
+        assertThat(quote.getValue().penaltyTierName()).isEqualTo(RefundCalculator.PROVIDER_NO_SHOW_TIER);
+    }
+
+    @Test
+    void noNoShowPenaltyForRoutesForAProviderWhoArrivedOrWhenSwitchedOff() {
+        job.setSchedulingModel("ROUTE_BASED");
+        assertThat(service.cancelIfDue(70L)).isTrue();
+
+        job.setSchedulingModel("TIME_BASED");
+        service.noShowPenaltyPercentage = BigDecimal.ZERO;
+        when(cancellations.findByJobId(70L)).thenReturn(Optional.empty());
+        assertThat(service.cancelIfDue(70L)).isTrue();
+
+        service.noShowPenaltyPercentage = new BigDecimal("50");
+        var tracking = new JobProviderTracking(); tracking.setArrivedAt(Instant.now().minus(Duration.ofMinutes(70)));
+        when(trackings.findAllByJobId(70L)).thenReturn(List.of(tracking));
+        request.setCodeExpiresAt(Instant.now().minusSeconds(1));
+        assertThat(service.cancelIfDue(70L)).isTrue();
+
+        verify(bookingCancellations, never()).chargePenalty(any(), any(), any(), any(), any());
     }
 
     @Test

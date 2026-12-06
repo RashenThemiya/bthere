@@ -1,7 +1,9 @@
 # Grouped OPEN_REQUEST offers
 
 Implemented locally; not deployed. OPEN_REQUEST now broadcasts to up to 20
-eligible distinct providers at a time, in the existing discovery order. The
+eligible distinct providers at a time, in the request order described in
+BOOKING_REQUESTS_API.md (fair rotation for provider-to-customer time bookings,
+nearest first otherwise). The
 stored candidate queue remains bounded to the first 100 search rows before
 provider deduplication. DIRECT_REQUEST still targets only its selected provider.
 

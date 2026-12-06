@@ -87,7 +87,7 @@ public class BookingProviderService {
         }
         var user = p.getUserId() == null ? null : users.findById(p.getUserId()).orElse(null);
         String phone = user == null ? null : user.getPhoneNumber();
-        if (phone == null || phone.isBlank() || !"ACTIVE".equals(user.getStatus()) || !"ACTIVE".equals(p.getStatus())) {
+        if (phone == null || phone.isBlank() || !"ACTIVE".equals(user.getStatus()) || !PenaltyHold.worksExistingBookings(p.getStatus())) {
             return new Contact(false, null, PHONE_NOT_AVAILABLE);
         }
         return new Contact(true, phone, null);

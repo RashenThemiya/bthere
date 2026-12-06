@@ -53,6 +53,7 @@ class BookingCancellationServiceTest {
     @Mock BookingRequestService bookingRequests;
     @Mock AuditService audit;
     @Mock ProviderPenaltyRepository penalties;
+    @Mock PenaltyHold hold;
     @InjectMocks BookingCancellationService service;
 
     BookingRequest request;
@@ -175,6 +176,57 @@ class BookingCancellationServiceTest {
         assertThat(result.providerSuspended()).isFalse();
     }
 
+    @Test void cancellingWithinTheGraceMinutesCostsTheGracePercentageAndAppliesTheHold() {
+        penaltyPolicy();
+        policy.setProviderPenaltyGraceMinutes(5);
+        job.setCreatedAt(LocalDateTime.now().minusMinutes(2));
+        var preview = service.providerPreview(9L, 70L);
+        assertThat(preview.penaltyGraceApplied()).isTrue();
+        assertThat(preview.penaltyAmount()).isEqualByComparingTo("400");
+        assertThat(preview.penaltyPercentage()).isEqualByComparingTo("4");
+        assertThat(preview.penaltyTierName()).isEqualTo("Within 5 minutes of accepting");
+        assertThat(preview.penaltyCustomerAmount()).isEqualByComparingTo("160");
+
+        service.cancelByProvider(9L, 70L, new Cancel("Emergency", null, null, new BigDecimal("400.00")));
+        verify(wallets).collectProviderPenalty(31L, 9L);
+        verify(hold).update(9L);
+
+        job.setCreatedAt(LocalDateTime.now().minusMinutes(6));
+        assertThat(service.providerPreview(9L, 70L).penaltyAmount()).isEqualByComparingTo("500");
+        service.gracePenaltyPercentage = BigDecimal.ZERO;
+        job.setCreatedAt(LocalDateTime.now().minusMinutes(2));
+        assertThat(service.providerPreview(9L, 70L).penaltyAmount()).isEqualByComparingTo("0");
+    }
+
+    @Test void timeBasedCustomersCannotCancelOnceTheStartTimeIsReached() {
+        job.setSchedulingModel("TIME_BASED");
+        job.setStartDatetime(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+        assertThatThrownBy(() -> service.customerPreview(5L, 70L))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("reached its start time");
+        assertThatThrownBy(() -> service.cancelByCustomer(5L, 70L, new Cancel("x", null, null)))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("reached its start time");
+        verifyNoInteractions(wallets);
+
+        job.setStartDatetime(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(10));
+        assertThat(service.customerPreview(5L, 70L).refundTierName()).isEqualTo("Late");
+
+        job.setSchedulingModel("ROUTE_BASED");
+        job.setStartDatetime(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+        assertThat(service.customerPreview(5L, 70L).refundTierName()).isEqualTo("Late");
+        job.setSchedulingModel("TIME_BASED");
+        service.customerBlockedAfterStart = false;
+        assertThat(service.customerPreview(5L, 70L).refundTierName()).isEqualTo("Late");
+    }
+
+    @Test void customersCannotCancelAPaidExtension() {
+        request.setExtendsJobId(69L);
+        assertThatThrownBy(() -> service.customerPreview(5L, 70L))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("extension cannot be cancelled");
+        assertThatThrownBy(() -> service.cancelByCustomer(5L, 70L, new Cancel("x", null, null)))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("extension cannot be cancelled");
+        verifyNoInteractions(wallets);
+    }
+
     @Test void changedPenaltyIsRefusedBeforeAnythingMoves() {
         penaltyPolicy();
         assertThatThrownBy(() -> service.cancelByProvider(9L, 70L, new Cancel("x", null, null, new BigDecimal("1"))))
@@ -196,6 +248,15 @@ class BookingCancellationServiceTest {
         var suspended = provider();
         assertThat(suspended.getStatus()).isEqualTo("SUSPENDED");
         verify(providers).save(suspended);
+    }
+
+    @Test void aProviderOnPenaltyHoldCanStillBeSuspended() {
+        penaltyPolicy();
+        provider().setStatus(PenaltyHold.STATUS);
+        policy.setProviderCancellationLimit(3); policy.setProviderCancellationWindowDays(30);
+        when(cancellations.countProviderCancellationsSince(eq(9L), any())).thenReturn(3L);
+        assertThat(service.cancelByProvider(9L, 70L, new Cancel("x", null, null)).providerSuspended()).isTrue();
+        assertThat(provider().getStatus()).isEqualTo("SUSPENDED");
     }
 
     @Test void onlyTheAssignedProviderCanCancel() {

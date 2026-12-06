@@ -73,6 +73,10 @@ public class ProviderProfileService {
                     "ACCOUNT_DELETION_PENDING");
         }
         if ("AVAILABLE".equals(value) && !"ACTIVE".equals(provider.getStatus())) {
+            if (com.jobhub.service.customer.PenaltyHold.STATUS.equals(provider.getStatus()))
+                throw new com.jobhub.exception.ConflictException(
+                        "You have unpaid penalties. Top up your wallet to pay them in full before taking new bookings",
+                        "PENALTY_PAYMENT_HOLD");
             throw new com.jobhub.exception.ConflictException("SUSPENDED".equals(provider.getStatus())
                     ? "Your provider account is suspended; contact support"
                     : "Your provider account is not active");

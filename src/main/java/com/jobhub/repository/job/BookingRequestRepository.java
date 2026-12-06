@@ -25,6 +25,9 @@ public interface BookingRequestRepository extends JpaRepository<BookingRequest, 
     Optional<BookingRequest> lockById(@Param("id") Long id);
     Optional<BookingRequest> findByUserIdAndIdempotencyKey(Long userId, String key);
     boolean existsByUserIdAndOptionIdAndStatusIn(Long userId,Long optionId,Collection<String> statuses);
+    List<BookingRequest> findAllByExtendsJobIdOrderByRequestIdAsc(Long extendsJobId);
+    @Query("select r.requestId from BookingRequest r where r.extendsJobId is not null and r.status in :statuses order by r.requestId")
+    List<Long> findExtensionIdsByStatusIn(@Param("statuses") Collection<String> statuses);
     Optional<BookingRequest> findByPaymentOrderId(String orderId);
     @Query("select r.requestId from BookingRequest r where r.paymentOrderId = :orderId")
     Optional<Long> findIdByPaymentOrderId(@Param("orderId") String orderId);

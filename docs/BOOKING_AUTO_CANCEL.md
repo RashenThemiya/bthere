@@ -8,7 +8,15 @@ cancels it automatically, refunds the customer in full, and tells both sides. It
 - **Who:** `cancelledBy` is `SYSTEM`, and `cancellation.automatic` is `true`.
 - **Money:** the customer gets back 100% of the paid amount, including the platform fee. There is no
   cancellation fee and nothing is kept. The refund goes to the customer's **wallet** (see [Refund](#refund)).
-- **Provider:** no penalty, and the cancellation does not count towards suspension (product can change this later).
+- **Provider no-show penalty (time-booked services only):** when a `TIME_BASED` booking is cancelled with reason
+  `PROVIDER_DID_NOT_START` (the provider never started, never marked ARRIVED and never tried a start code), the
+  provider owes `booking.auto-cancel.provider-no-show-penalty-percentage` of the paid amount (server setting, default
+  **50%**). It is collected like a cancellation penalty (wallet first, the rest `OUTSTANDING`, see
+  [payment hold](CANCELLATION_REFUND_API.md#provider-penalties)), with `tierName: "Provider did not show up"`, and it
+  **counts towards the cancellation suspension limit**. The cancellation's `penaltyAmount`/`penaltyId` are set and
+  `GET /providers/me/penalties` lists it. Held bookings (`NOT_STARTED_IN_SERVICE_WINDOW`) and route services (rides)
+  get no penalty. The customer's refund is still 100%. Providers should enter the start code on arrival, or file a
+  [no-show complaint](CUSTOMER_NO_SHOW_API.md) if the customer is not there, before `autoCancelAt`.
 
 ## When it happens
 
@@ -199,6 +207,6 @@ it, retries every 15 minutes, and an admin should reconcile it.
 
 ## Not covered yet
 
-- If the **customer** cancels after the booked start while the provider is late, the normal refund policy still
-  applies (the lowest tier). The customer can wait for `autoCancelAt` for a full refund.
+- Customers of time-booked services cannot cancel after the booked start (409 `CANCELLATION_CLOSED_AFTER_START`);
+  they wait for `autoCancelAt` for a full refund. Route services keep the normal refund policy (lowest tier).
 - There is no "provider is late" reminder push before `autoCancelAt`.

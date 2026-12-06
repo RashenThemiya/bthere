@@ -36,6 +36,24 @@ class GroupedOfferConcurrencyTest {
         for(var type:List.of(BookingRequest.class,BookingOffer.class,BookingDispatchEvent.class,BookingPaymentNotice.class,Job.class,JobProviderAssignment.class))config.addAnnotatedClass(type);
         return config;
     }
+    @Test void latestOfferExpiriesReturnsEachProvidersNewestOfferTimeAsInstant() {
+        try(var factory=testConfiguration().buildSessionFactory();var em=factory.createEntityManager()) {
+            Instant base=Instant.parse("2026-12-07T10:00:00Z");
+            em.getTransaction().begin();
+            long[][] rows={{15,0},{15,300},{16,120}};
+            for(long[] row:rows) {
+                var o=new BookingOffer();o.setRequestId(1L);o.setProviderId(row[0]);o.setStatus("EXPIRED");
+                o.setExpiresAt(base.plusSeconds(row[1]));em.persist(o);
+            }
+            em.getTransaction().commit();
+            var repo=new JpaRepositoryFactory(em).getRepository(BookingOfferRepository.class);
+            var latest=new java.util.HashMap<Long,Object>();
+            repo.latestOfferExpiries(List.of(15L,16L,17L)).forEach(r -> latest.put((Long)r[0],r[1]));
+            org.assertj.core.api.Assertions.assertThat(latest).containsOnlyKeys(15L,16L);
+            org.assertj.core.api.Assertions.assertThat(latest.get(15L)).isEqualTo(base.plusSeconds(300));
+            org.assertj.core.api.Assertions.assertThat(latest.get(16L)).isEqualTo(base.plusSeconds(120));
+        }
+    }
     @Test void twoConcurrentProvidersCreateExactlyOneReservationAndRevokeTheLoser() throws Exception {
         var config=testConfiguration();
         try(var factory=config.buildSessionFactory()) {
@@ -162,6 +180,6 @@ class GroupedOfferConcurrencyTest {
             mock(CustomerDiscoveryService.class),bookings,mock(com.jobhub.payments.PayHereBookingCheckout.class),mock(BookingCodeCipher.class),
             new ObjectMapper().findAndRegisterModules(),mock(com.jobhub.service.audit.AuditService.class),mock(com.jobhub.service.finance.WalletService.class),
             mock(com.jobhub.payments.PaymentGateway.class),mock(com.jobhub.repository.finance.PaymentInstrumentRepository.class),
-            mock(LiveTrackingService.class),mock(com.jobhub.repository.provider.ServiceCustomFieldRepository.class));
+            mock(LiveTrackingService.class),mock(com.jobhub.repository.provider.ServiceCustomFieldRepository.class),mock(com.jobhub.service.customer.ProviderRotation.class));
     }
 }

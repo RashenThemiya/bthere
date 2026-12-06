@@ -13,10 +13,12 @@ import com.jobhub.repository.provider.ServiceOptionRepository;
 import com.jobhub.repository.provider.ServiceProviderRepository;
 import com.jobhub.service.audit.AuditService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +27,9 @@ import java.util.Map;
 /**
  * Cancels paid bookings the provider never started (see {@link AutoCancelRules}). The customer is refunded in full to
  * their wallet with no cancellation fee; both sides get a booking event and push. Runs from the server's scheduler,
- * so it does not depend on either app being open.
+ * so it does not depend on either app being open. A TIME_BASED booking cancelled because the provider never started,
+ * arrived or tried a start code is a provider no-show: the provider owes booking.auto-cancel.provider-no-show-penalty-percentage
+ * of the paid amount, and it counts towards the policy's cancellation suspension limit.
  */
 @Service
 @RequiredArgsConstructor
@@ -43,6 +47,9 @@ public class BookingAutoCancelService {
     private final BookingRequestService bookingRequests;
     private final BookingCancellationService bookingCancellations;
     private final AuditService audit;
+
+    @Value("${booking.auto-cancel.provider-no-show-penalty-percentage:50}")
+    BigDecimal noShowPenaltyPercentage = new BigDecimal("50");
 
     /** Bookings past their start in every market; the rules decide which are due. */
     @Transactional(readOnly = true)
@@ -75,19 +82,23 @@ public class BookingAutoCancelService {
         var policy = policyId == null ? null : policies.findById(policyId).orElse(null);
         var zone = ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone().trim());
         long minutesBeforeStart = Duration.between(Instant.now(), job.getStartDatetime().atZone(zone).toInstant()).toMinutes();
-        var quote = RefundCalculator.autoCancelled(policy, job, minutesBeforeStart);
-        Long providerUserId = job.getAssignedServiceProviderId() == null ? null
-                : providers.findById(job.getAssignedServiceProviderId()).map(p -> p.getUserId()).orElse(null);
+        var provider = job.getAssignedServiceProviderId() == null ? null
+                : providers.findById(job.getAssignedServiceProviderId()).orElse(null);
+        Long providerUserId = provider == null ? null : provider.getUserId();
+        boolean noShow = providerUserId != null && AutoCancelRules.REASON_NOT_STARTED.equals(plan.reason())
+                && (job.getSchedulingModel() == null || "TIME_BASED".equals(job.getSchedulingModel()));
+        var quote = RefundCalculator.autoCancelled(policy, job, minutesBeforeStart, noShow ? noShowPenaltyPercentage : null);
 
         bookingRequests.autoCancelConfirmed(request, providerUserId);
         String note = AutoCancelRules.REASON_NOT_STARTED.equals(plan.reason())
                 ? "Not started within " + plan.graceMinutes() + " minutes of the booked start"
                 : "Not started before the service window closed (" + plan.hold() + ")";
         var row = bookingCancellations.settle(request, job, quote, null, new Cancel(plan.reason(), note, null));
+        if (quote.penaltyAmount().signum() > 0) row = bookingCancellations.chargePenalty(row, request, provider, quote, null);
         audit.record(null, "BOOKING_AUTO_CANCELLED", "JOB", jobId, null,
                 Map.of("reason", plan.reason(), "hold", plan.hold() == null ? "NONE" : plan.hold(),
                         "autoCancelAt", plan.autoCancelAt().toString(), "refundAmount", quote.refundAmount(),
-                        "cancellationId", row.getCancellationId()));
+                        "cancellationId", row.getCancellationId(), "penaltyAmount", quote.penaltyAmount()));
         return true;
     }
 

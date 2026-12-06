@@ -235,9 +235,10 @@ Content-Type: application/json
   `retainedProviderSharePercentage`; if that is also null, the booking's normal provider/platform split.
 
 Calculation (same as a customer cancellation): refund = `refundPercentage` × (paid − platform fee, unless the
-policy refunds the platform fee). Kept = paid − refund. Provider gets kept × `providerSharePercentage` **in
-their wallet**; the platform gets the rest. Example: paid 10,000, platform fee 1,000, refund 0 %, provider share
-70 % → customer 0, provider 7,000, platform 3,000.
+policy refunds the platform fee). Kept = paid − refund. A platform fee that is not refunded stays whole with the
+platform; the provider gets (kept − that fee) × `providerSharePercentage` **in their wallet**, and the platform the
+rest. Example: paid 10,000, platform fee 1,000 (not refundable), refund 0 %, provider share 70 % → customer 0,
+provider 6,300 (70 % of 9,000), platform 3,700.
 
 ### Reject (complaint not accepted)
 

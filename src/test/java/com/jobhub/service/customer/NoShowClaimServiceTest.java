@@ -58,6 +58,7 @@ class NoShowClaimServiceTest {
     @Mock WalletService wallets;
     @Mock S3PrivateDocumentService documents;
     @Mock AuditService audit;
+    @Mock PenaltyHold hold;
     @InjectMocks NoShowClaimService service;
 
     Job job; BookingRequest request; ServiceOption option; ServiceProvider provider; RefundPolicy policy;
@@ -201,10 +202,11 @@ class NoShowClaimServiceTest {
         verify(bookingRequests).cancelConfirmed(request, null, null);
         verify(bookingCancellations).settle(eq(request), eq(job), quote.capture(), eq(1L), any(Cancel.class));
         assertThat(quote.getValue().refundAmount()).isEqualByComparingTo("0");
-        assertThat(quote.getValue().providerAmount()).isEqualByComparingTo("7000");
-        assertThat(quote.getValue().platformAmount()).isEqualByComparingTo("3000");
+        // the 1000 platform fee is never refunded and stays with the platform; 70% of the other 9000 to the provider
+        assertThat(quote.getValue().providerAmount()).isEqualByComparingTo("6300");
+        assertThat(quote.getValue().platformAmount()).isEqualByComparingTo("3700");
         assertThat(claim.status()).isEqualTo("APPROVED");
-        assertThat(claim.providerAmount()).isEqualByComparingTo("7000");
+        assertThat(claim.providerAmount()).isEqualByComparingTo("6300");
         verify(bookingRequests).notifyUser(request, 180L, "NO_SHOW_CLAIM_APPROVED");
         assertThatThrownBy(() -> service.approve(1L, 1L, new Approve("again", null, null))).isInstanceOf(ConflictException.class);
     }
@@ -215,10 +217,10 @@ class NoShowClaimServiceTest {
         assertThatThrownBy(() -> service.approve(1L, 1L, new Approve("ok", null, null)))
                 .isInstanceOf(ConflictException.class).hasMessageContaining("customerNoShowRefundPercentage");
         var claim = service.approve(1L, 1L, new Approve("ok", new BigDecimal("50"), new BigDecimal("100")));
-        // 50% of (10000 - 1000 platform fee) = 4500 refund; kept 5500 all to the provider.
+        // 50% of (10000 - 1000 platform fee) = 4500 refund; the platform keeps its 1000 fee, the other 4500 to the provider.
         assertThat(claim.refundAmount()).isEqualByComparingTo("4500");
-        assertThat(claim.providerAmount()).isEqualByComparingTo("5500");
-        assertThat(claim.platformAmount()).isEqualByComparingTo("0");
+        assertThat(claim.providerAmount()).isEqualByComparingTo("4500");
+        assertThat(claim.platformAmount()).isEqualByComparingTo("1000");
     }
 
     @Test void rejectRefundsInFullWithoutPenalty() {
@@ -239,6 +241,7 @@ class NoShowClaimServiceTest {
         assertThat(penalty.getValue().getPenaltyAmount()).isEqualByComparingTo("1500");
         assertThat(penalty.getValue().getProviderUserId()).isEqualTo(180L);
         verify(wallets).collectProviderPenalty(77L, 1L);
+        verify(hold).update(180L);
         var row = ArgumentCaptor.forClass(JobCancellation.class);
         verify(cancellations, atLeastOnce()).saveAndFlush(row.capture());
         assertThat(row.getValue().getCancelledBy()).isEqualTo("PROVIDER");

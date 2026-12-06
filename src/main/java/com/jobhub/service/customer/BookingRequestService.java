@@ -46,8 +46,17 @@ public class BookingRequestService {
     private final com.jobhub.repository.finance.PaymentInstrumentRepository instruments;
     private final LiveTrackingService tracking;
     private final ServiceCustomFieldRepository customFields;
+    private final ProviderRotation rotation;
     /** After the first failed payment attempt the customer gets one fresh retry window; later failures never reset it. */
-    static final Duration PAYMENT_RETRY_WINDOW=Duration.ofHours(1);
+    /** Time to pay again after the first failed attempt (counted from the failure, capped at service start). */
+    @org.springframework.beans.factory.annotation.Value("${booking.payment.retry-window-minutes:30}")
+    long paymentRetryMinutes=30;
+    /** How far past the initial payment deadline the accepted provider may extend it (capped at service start). */
+    @org.springframework.beans.factory.annotation.Value("${booking.payment.provider-extension-minutes:300}")
+    long providerExtensionMinutes=300;
+    /** How long the booking's own provider is rung for an extension (first round only). */
+    @org.springframework.beans.factory.annotation.Value("${booking.extension.same-provider-ring-seconds:120}")
+    long extensionRingSeconds=120;
     // Optional collaborators (field-injected so existing constructors and tests stay unchanged).
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.jobhub.service.market.RefundPolicyService refundPolicies;
@@ -90,15 +99,27 @@ public class BookingRequestService {
     }
     @Transactional
     public View create(Long userId,String key,Create input) {
-        return createRound(userId,key,input,null,Set.of(),Set.of());
+        return createRound(userId,key,input,null,Set.of(),Set.of(),null,null,null);
     }
-    /** Explicit customer retry: keep the old round/history and re-run current discovery. */
     @Transactional
-    public View retry(Long userId,Long id,String key) {
+    public View retry(Long userId,Long id,String key) {return retry(userId,id,key,null);}
+    /**
+     * Explicit customer retry: keep the old round/history and re-run current discovery. extraAmount (LKR, optional)
+     * is the total extra offered to providers this time; null keeps the previous round's extra (see ExtraPayService).
+     */
+    @Transactional
+    public View retry(Long userId,Long id,String key,java.math.BigDecimal extraAmount) {
         users.lockById(userId).orElseThrow(() -> new ResourceNotFoundException("User not found"));
         var source=owned(userId,id);
         if(!"OPEN_REQUEST".equals(source.getSelectionMode()) || !"UNMATCHED".equals(source.getStatus()) || source.getJobId()!=null)
             throw new ConflictException("Only an unmatched OPEN_REQUEST without a booking can be retried");
+        if(source.getExtendsJobId()!=null) requireExtendable(source.getExtendsJobId(),false);
+        var sourceInput=read(source.getPayloadJson(),Create.class);
+        java.math.BigDecimal extra=source.getExtraAmount();
+        if(extraAmount!=null || extra!=null) {
+            var policy=policies.findById(source.getOptionId()).orElse(null);
+            extra=ExtraPayService.extraFor(policy,basePrice(userId,sourceInput),source.getExtraAmount(),extraAmount);
+        }
         var excluded=new HashSet<Long>();var contacted=new HashSet<Long>();var visited=new HashSet<Long>();
         var round=source;
         while(round!=null && visited.add(round.getRequestId())) {
@@ -110,13 +131,112 @@ public class BookingRequestService {
             round=round.getRetryOfRequestId()==null?null:requests.findById(round.getRetryOfRequestId())
                     .filter(r -> userId.equals(r.getUserId())).orElseThrow(() -> new ConflictException("Retry history is invalid"));
         }
-        return createRound(userId,key,read(source.getPayloadJson(),Create.class),id,excluded,contacted);
+        // An extension's later rounds search every provider (the same provider was rung first).
+        return createRound(userId,key,sourceInput,id,excluded,contacted,extra,source.getExtendsJobId(),null);
     }
-    private View createRound(Long userId,String key,Create input,Long parent,Set<Long> excluded,Set<Long> contacted) {
+    /**
+     * Extends a paid booking (waiting to start or in progress, before its end) by whole hours from its current end.
+     * Priced like a new booking. The booking's own provider is rung first (and only); if they decline, do not answer
+     * or are busy, the request ends UNMATCHED and the customer may search other providers with retry. A paid
+     * extension cannot be cancelled by the customer; with the same provider it starts automatically, without a start
+     * code (BookingExtensionService).
+     */
+    @Transactional
+    public View extend(Long userId,Long jobId,String key,Extend in) {
+        users.lockById(userId).orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        var replay=key==null?null:requests.findByUserIdAndIdempotencyKey(userId,key).filter(e -> jobId.equals(e.getExtendsJobId())).orElse(null);
+        if(replay!=null) return view(replay);
+        var parent=requests.findByJobId(jobId).filter(p -> userId.equals(p.getUserId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        requireExtendable(jobId,true);
+        if(!"OPEN_REQUEST".equals(parent.getSelectionMode()))
+            throw new ConflictException("Only bookings found by searching can be extended","BOOKING_NOT_EXTENDABLE");
+        var job=jobs.findById(jobId).orElseThrow();
+        if(job.getSchedulingModel()!=null && !"TIME_BASED".equals(job.getSchedulingModel()) || job.getExpectedEndDatetime()==null)
+            throw new ConflictException("Only time-booked services can be extended","BOOKING_NOT_EXTENDABLE");
+        var zone=ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
+        if(!LocalDateTime.now(zone).isBefore(job.getExpectedEndDatetime()))
+            throw new ConflictException("This booking has already reached its end time","BOOKING_NOT_EXTENDABLE");
+        for(var other:requests.findAllByExtendsJobIdOrderByRequestIdAsc(jobId)) {
+            if(Set.of("MATCHING","AWAITING_CUSTOMER_CONFIRMATION","PAYMENT_PENDING","PAYMENT_RECONCILIATION").contains(other.getStatus()))
+                throw new ConflictException("An extension of this booking is already being arranged","EXTENSION_IN_PROGRESS");
+            if(Set.of("CONFIRMED","IN_PROGRESS","AWAITING_COMPLETION_CONFIRMATION","COMPLETED").contains(other.getStatus()))
+                throw new ConflictException("This booking is already extended; extend booking "+other.getJobId()+" instead","ALREADY_EXTENDED");
+        }
+        var source=read(parent.getPayloadJson(),Create.class);var b=source.booking();
+        LocalDateTime start=job.getExpectedEndDatetime(),end=start.plusHours(in.hours());
+        var booking=new CreateBookingRequest(b.serviceTypeId(),b.optionId(),null,null,b.deliveryMode(),start,end,null,
+                b.pickup(),b.destination(),b.providerLocationId(),b.meetingPoint(),b.customerNote(),b.answers(),
+                in.paymentMethod()==null?b.paymentMethod():in.paymentMethod(),b.pricingSelections());
+        var input=new Create(source.marketId(),booking,source.searchLocation(),source.radiusKm(),source.languages(),
+                source.requiredSkillIds(),source.providerFilters());
+        return createRound(userId,key,input,null,Set.of(),Set.of(),null,jobId,job.getAssignedServiceProviderId());
+    }
+    /** Every extension request of the customer's booking, oldest first. */
+    @Transactional(readOnly=true)
+    public List<View> extensions(Long userId,Long jobId) {
+        requests.findByJobId(jobId).filter(p -> userId.equals(p.getUserId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        return requests.findAllByExtendsJobIdOrderByRequestIdAsc(jobId).stream().map(this::view).toList();
+    }
+    /** The booking an extension continues: for a new extension paid and not finished; afterwards not cancelled. */
+    private void requireExtendable(Long jobId,boolean forNew) {
+        var parent=requests.findByJobId(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        var job=jobs.findById(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        if(forNew) {
+            if(!Set.of("CONFIRMED","IN_PROGRESS").contains(parent.getStatus()) || !parent.getStatus().equals(job.getJobStatus())
+                    || !paymentReady(job))
+                throw new ConflictException("Only a paid booking that is waiting to start or in progress can be extended","BOOKING_NOT_EXTENDABLE");
+        } else if(Set.of("CANCELLED","NO_SHOW_REVIEW").contains(parent.getStatus()) || "CANCELLED".equals(job.getJobStatus()))
+            throw new ConflictException("The booking this extends was cancelled","BOOKING_NOT_EXTENDABLE");
+    }
+    /**
+     * Same-provider extension reached its start: it starts without a code, and the part it continues is finished
+     * (waiting for the customer's confirmation). Locks the extension first, then the earlier part.
+     */
+    void startExtension(BookingRequest r,Job job) {
+        var zone=ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
+        var now=LocalDateTime.now(zone);
+        r.setStatus("IN_PROGRESS");job.setJobStatus("IN_PROGRESS");job.setActualStartDatetime(now);r.setStartCode(null);
+        Long providerUserId=providers.findById(job.getAssignedServiceProviderId()).orElseThrow().getUserId();
+        event(r,r.getUserId(),null,"BOOKING_STARTED",null);
+        event(r,providerUserId,null,"EXTENSION_STARTED",null);
+        var parent=requests.lockByJobId(r.getExtendsJobId()).orElse(null);
+        var parentJob=parent==null?null:jobs.lockPaymentJob(parent.getJobId()).orElse(null);
+        if(parent==null || parentJob==null || !"IN_PROGRESS".equals(parent.getStatus()) || !"IN_PROGRESS".equals(parentJob.getJobStatus())) return;
+        parent.setStatus("AWAITING_COMPLETION_CONFIRMATION");parentJob.setJobStatus("AWAITING_COMPLETION_CONFIRMATION");
+        parentJob.setActualEndDatetime(now);
+        event(parent,parent.getUserId(),null,"COMPLETION_REQUESTED",null);
+        event(parent,providerUserId,null,"COMPLETION_REQUESTED",null);
+    }
+    /** An unpaid extension request whose booking was cancelled is stopped. */
+    void cancelUnpaidExtension(BookingRequest r) {
+        if(!Set.of("MATCHING","AWAITING_CUSTOMER_CONFIRMATION","UNMATCHED").contains(r.getStatus())) return;
+        r.setOutcomeReason("PARENT_BOOKING_CANCELLED");
+        stop(r,"CANCELLED");
+    }
+    /** The "add extra" choices for an unmatched request (not available once a provider was found). */
+    @Transactional(readOnly=true)
+    public ExtraPayOptions extraPayOptions(Long userId,Long id) {
+        var r=owned(userId,id);
+        var policy=policies.findById(r.getOptionId()).orElse(null);
+        if(!"OPEN_REQUEST".equals(r.getSelectionMode()) || !"UNMATCHED".equals(r.getStatus()) || r.getJobId()!=null)
+            return ExtraPayService.options(id,null,"LKR",null,r.getExtraAmount());
+        return ExtraPayService.options(id,policy,"LKR",basePrice(userId,read(r.getPayloadJson(),Create.class)),r.getExtraAmount());
+    }
+    /** Booking price without any extra: the provider-less ADMIN-pricing estimate the wallet check also uses. */
+    private java.math.BigDecimal basePrice(Long userId,Create input) {
+        var quote=estimate(input,input.booking());
+        if(!"LKR".equals(quote.currencyCode())) throw new IllegalArgumentException("Only LKR is supported");
+        return quote.expectedAmount();
+    }
+    private View createRound(Long userId,String key,Create input,Long parent,Set<Long> excluded,Set<Long> contacted,
+                             java.math.BigDecimal extra,Long extendsJobId,Long onlyProviderId) {
         if(key==null || key.isBlank() || key.length()>100) throw new IllegalArgumentException("Idempotency-Key of 1–100 characters is required");
         // Serialize all creates for this customer, including concurrent retries before a row exists.
         users.lockById(userId).orElseThrow(() -> new ResourceNotFoundException("User not found"));
-        String payload=write(input), fingerprint=sha256(payload+(parent==null?"":"|retry:"+parent));
+        String payload=write(input), fingerprint=sha256(payload+(parent==null?"":"|retry:"+parent)
+                +(extra==null?"":"|extra:"+extra.toPlainString())+(extendsJobId==null?"":"|extends:"+extendsJobId));
         var existing=requests.findByUserIdAndIdempotencyKey(userId,key);
         if(existing.isPresent()) {
             if(!fingerprint.equals(existing.get().getPayloadHash())) throw new ConflictException("Idempotency key was used with different inputs");
@@ -140,12 +260,14 @@ public class BookingRequestService {
         bookings.validateRequestFields(userId,b);
         var market=markets.findById(input.marketId()).orElseThrow(() -> new ResourceNotFoundException("Market not found"));
         ZoneId zone=ZoneId.of(market.getTimezone());
-        if("WALLET".equals(b.paymentMethod()))requireWalletCovers(userId,input,b);
+        if("WALLET".equals(b.paymentMethod()))requireWalletCovers(userId,input,b,extra);
         boolean route="ROUTE_BASED".equals(option.getSchedulingModel());
         LocalDateTime start=route?b.requestedPickupTime():b.startDatetime();
         Instant starts=start.atZone(zone).toInstant();
-        // Older policies may hold a longer notice than the option; the stricter one wins.
-        BookingNoticeService.require(starts,Math.max(BookingNoticeService.minutes(option),policy.getMinimumNoticeMinutes()));
+        // Older policies may hold a longer notice than the option; the stricter one wins. An extension starts at the
+        // end of a booking already under way, so no notice applies.
+        if(extendsJobId==null)
+            BookingNoticeService.require(starts,Math.max(BookingNoticeService.minutes(option),policy.getMinimumNoticeMinutes()));
         BigDecimal radius=input.radiusKm()==null?policy.getMaximumRadiusKm():input.radiusKm();
         if(radius.compareTo(policy.getMaximumRadiusKm())>0) throw new IllegalArgumentException("Search radius exceeds option policy");
         Point location=null;
@@ -168,16 +290,27 @@ public class BookingRequestService {
                 route?new Point(b.pickup().latitude(),b.pickup().longitude()):null,
                 route?new Point(b.destination().latitude(),b.destination().longitude()):null,
                 radius,input.languages(),input.requiredSkillIds(),0,100,filters);
-        var matches=(direct?discovery.searchForProvider(userId,search,b.providerId()):discovery.search(userId,search)).candidates().stream()
-                .filter(c -> !direct || b.providerId().equals(c.providerId()))
+        Long target=onlyProviderId!=null?onlyProviderId:direct?b.providerId():null;
+        var matches=(target!=null?discovery.searchForProvider(userId,search,target):discovery.search(userId,search)).candidates().stream()
+                .filter(c -> target==null || target.equals(c.providerId()))
                 .filter(c -> b.providerLocationId()==null || b.providerLocationId().equals(c.providerLocationId())).toList();
         var unique=new LinkedHashMap<Long,Candidate>(); matches.forEach(c -> unique.putIfAbsent(c.providerId(),c));
-        var candidates=unique.values().stream().filter(c -> !excluded.contains(c.providerId()))
-                .sorted(Comparator.comparing(c -> contacted.contains(c.providerId()))).toList();
+        var eligible=unique.values().stream().filter(c -> !excluded.contains(c.providerId())).toList();
+        // Providers who travel to the customer inside their own declared area all qualify equally, so they are rung in
+        // rating-weighted rotation; routes keep nearest-first because pickup distance matters there.
+        Map<Long,Integer> rank=new HashMap<>();
+        if(!route && "PROVIDER_TO_CUSTOMER".equals(b.deliveryMode())) {
+            var ordered=rotation.order(b.optionId(),eligible.stream().map(Candidate::providerId).toList(),Instant.now());
+            for(int i=0;i<ordered.size();i++) rank.put(ordered.get(i),i);
+        }
+        var candidates=eligible.stream()
+                .sorted(Comparator.<Candidate,Boolean>comparing(c -> contacted.contains(c.providerId()))
+                        .thenComparing(c -> rank.getOrDefault(c.providerId(),0)))
+                .toList();
         var request=new BookingRequest(); request.setUserId(userId); request.setIdempotencyKey(key); request.setPayloadHash(fingerprint);
         request.setMarketId(input.marketId()); request.setOptionId(b.optionId()); request.setSelectionMode(option.getProviderSelectionMode());
         request.setPayloadJson(payload); request.setCandidatesJson(write(candidates)); request.setStatus("MATCHING"); request.setPaymentStatus("NOT_STARTED");
-        request.setRetryOfRequestId(parent);
+        request.setRetryOfRequestId(parent); request.setExtraAmount(extra); request.setExtendsJobId(extendsJobId);
         request.setExpiresAt(Instant.now().plusSeconds(policy.getMatchingTimeoutSeconds()));
         requests.saveAndFlush(request);
         dispatch(request,policy);
@@ -185,13 +318,16 @@ public class BookingRequestService {
     }
     /** Fail fast with INSUFFICIENT_WALLET_FUNDS before any provider is contacted. Uses the provider-less
      *  estimate (ADMIN pricing); confirm-wallet still reserves against the accepted booking price. */
-    private void requireWalletCovers(Long userId,Create input,CreateBookingRequest b) {
-        var quote=bookings.estimate(new com.jobhub.dto.job.BookingRequestsApi.Estimate(input.marketId(),
+    private void requireWalletCovers(Long userId,Create input,CreateBookingRequest b,java.math.BigDecimal extra) {
+        var quote=estimate(input,b);
+        wallets.requireAvailable(userId,quote.currencyCode(),extra==null?quote.expectedAmount():quote.expectedAmount().add(extra));
+    }
+    private BookingQuoteResponse estimate(Create input,CreateBookingRequest b) {
+        return bookings.estimate(new com.jobhub.dto.job.BookingRequestsApi.Estimate(input.marketId(),
                 new CreateBookingRequest(b.serviceTypeId(),b.optionId(),null,null,b.deliveryMode(),b.startDatetime(),
                         b.expectedEndDatetime(),b.requestedPickupTime(),b.pickup(),b.destination(),b.providerLocationId(),
                         b.meetingPoint(),b.customerNote(),b.answers(),b.paymentMethod(),b.pricingSelections()),
                 input.searchLocation()));
-        wallets.requireAvailable(userId,quote.currencyCode(),quote.expectedAmount());
     }
     private void requireSupported(ServiceOption option) {
         if(!Set.of("DIRECT_REQUEST","OPEN_REQUEST").contains(option.getProviderSelectionMode())
@@ -214,11 +350,15 @@ public class BookingRequestService {
         if(!p.isEnabled() || !Instant.now().isBefore(r.getExpiresAt())) {stop(r,"UNMATCHED");return;}
         int limit="DIRECT_REQUEST".equals(r.getSelectionMode())?1:Math.max(1,Math.min(100,p.getOfferGroupSize()));
         int sent=0;
-        Instant deadline=Instant.now().plusSeconds(p.getOfferTimeoutSeconds());
+        // The first round of an extension rings only the booking's own provider, for longer: they are at work.
+        boolean sameProviderRound=r.getExtendsJobId()!=null && r.getRetryOfRequestId()==null;
+        Instant deadline=Instant.now().plusSeconds(sameProviderRound?extensionRingSeconds:p.getOfferTimeoutSeconds());
         if(deadline.isAfter(r.getExpiresAt()))deadline=r.getExpiresAt();
         while(r.getNextCandidate()<candidates.size() && sent<limit) {
             if(!Instant.now().isBefore(deadline))break;
             var candidate=candidates.get(r.getNextCandidate());r.setNextCandidate(r.getNextCandidate()+1);
+            // The queue was built at request time; skip anyone suspended or put on penalty hold since.
+            if(PenaltyHold.blocksNewBookings(providers.findById(candidate.providerId()).map(sp -> sp.getStatus()).orElse(null)))continue;
             BookingQuoteResponse quote;
             try {
                 quote=bookings.quote(r.getUserId(),selected(r,candidate.providerId(),candidate.providerLocationId()));
@@ -227,14 +367,19 @@ public class BookingRequestService {
                 continue; // Separate quote transaction cannot poison this dispatch transaction.
             }
             if(!Instant.now().isBefore(deadline))break;
+            // The customer's extra goes to the provider on top of the quote, with no platform fee.
+            var extra=zero(r.getExtraAmount());
+            var amount=quote.expectedAmount().add(extra);
+            var earnings=net(quote.expectedAmount(),quote.platformFee(),quote.providerEarnings()).add(extra);
             var offer=new BookingOffer();offer.setRequestId(r.getRequestId());offer.setProviderId(candidate.providerId());
             offer.setProviderLocationId(candidate.providerLocationId());offer.setStatus("PENDING");offer.setExpiresAt(deadline);
-            offer.setQuotedAmount(quote.expectedAmount());offer.setCurrencyCode(quote.currencyCode());
+            offer.setQuotedAmount(amount);offer.setCurrencyCode(quote.currencyCode());
             offer.setPlatformFeePercentage(quote.platformFeePercentage());offer.setPlatformFee(quote.platformFee());
-            offer.setProviderEarnings(quote.providerEarnings());offers.saveAndFlush(offer);
+            offer.setProviderEarnings(quote.providerEarnings()==null&&extra.signum()==0?null:earnings);offers.saveAndFlush(offer);
             if(sent==0) {
-                r.setQuotedAmount(quote.expectedAmount());r.setCurrencyCode(quote.currencyCode());
-                r.setPlatformFeePercentage(quote.platformFeePercentage());r.setPlatformFee(quote.platformFee());r.setProviderEarnings(quote.providerEarnings());
+                r.setQuotedAmount(amount);r.setCurrencyCode(quote.currencyCode());
+                r.setPlatformFeePercentage(quote.platformFeePercentage());r.setPlatformFee(quote.platformFee());
+                r.setProviderEarnings(quote.providerEarnings()==null&&extra.signum()==0?null:earnings);
             }
             sent++;
             event(r,providers.findById(candidate.providerId()).orElseThrow().getUserId(),offer.getOfferId(),"BOOKING_OFFER",deadline);
@@ -279,7 +424,7 @@ public class BookingRequestService {
                     b.deliveryMode(),b.startDatetime(),b.expectedEndDatetime(),b.requestedPickupTime(),offer.getProviderLocationId(),offeredAmount(offer,r),offeredCurrency(offer,r),
                     b.pickup(),b.destination(),b.meetingPoint(),offeredPercentage(offer,r),offeredFee(offer,r),offeredNet(offer,r),
                     market.marketId(),market.marketTimezone(),market.startUtc(),market.endUtc(),pickup,
-                    hospitalName(b,hospitalFieldIds)));
+                    hospitalName(b,hospitalFieldIds),r.getExtendsJobId()));
         }
         return result;
     }
@@ -309,8 +454,11 @@ public class BookingRequestService {
         var initial=offers.findById(offerId).orElseThrow(() -> new ResourceNotFoundException("Offer not found"));
         Long providerId=providerId(userId);
         if(!providerId.equals(initial.getProviderId())) throw new ResourceNotFoundException("Offer not found");
-        if("SUSPENDED".equals(providers.findById(providerId).map(p -> p.getStatus()).orElse(null)))
+        String providerStatus=providers.findById(providerId).map(p -> p.getStatus()).orElse(null);
+        if("SUSPENDED".equals(providerStatus))
             throw new ConflictException("Your provider account is suspended; contact support");
+        if(PenaltyHold.STATUS.equals(providerStatus))
+            throw new ConflictException("You have unpaid penalties. Top up your wallet to pay them in full before taking new bookings","PENALTY_PAYMENT_HOLD");
         var r=locked(initial.getRequestId());
         var offer=offers.findById(offerId).orElseThrow();
         if(r.getJobId()!=null && !"MATCHING".equals(r.getStatus())) {
@@ -327,6 +475,7 @@ public class BookingRequestService {
         var policy=policies.findById(r.getOptionId()).filter(BookingRequestPolicy::isEnabled)
                 .orElseThrow(() -> new ConflictException("Booking requests disabled for this option"));
         var job=bookings.reserveRequestBooking(r.getUserId(),selected(r,providerId,offer.getProviderLocationId()));
+        addExtra(job,r.getExtraAmount());
         if(offeredAmount(offer,r)==null || offeredAmount(offer,r).compareTo(job.getExpectedAmount())!=0
                 || !Objects.equals(offeredCurrency(offer,r),job.getCurrencyCode())
                 || zero(offeredPercentage(offer,r)).compareTo(zero(job.getPlatformFeePercentage()))!=0
@@ -350,10 +499,19 @@ public class BookingRequestService {
         }
         r.setStatus("AWAITING_CUSTOMER_CONFIRMATION");
         r.setConfirmationExpiresAt(Instant.now().plusSeconds(policy.getConfirmationTimeoutSeconds()));
-        r.setPaymentDeadlineLimit(r.getConfirmationExpiresAt().plusSeconds(900));
+        r.setPaymentDeadlineLimit(r.getConfirmationExpiresAt().plus(Duration.ofMinutes(providerExtensionMinutes)));
         event(r,r.getUserId(),offerId,"PROVIDER_ACCEPTED",r.getConfirmationExpiresAt());
         event(r,userId,offerId,"OFFER_ACCEPTED",null);
         return view(r);
+    }
+    /** Adds the customer's extra to a freshly priced booking: to the price and the provider's earnings, not the fee. */
+    private void addExtra(Job job,java.math.BigDecimal extra) {
+        if(extra==null || extra.signum()==0) return;
+        job.setProviderEarnings(net(job.getExpectedAmount(),job.getPlatformFee(),job.getProviderEarnings()).add(extra));
+        job.setExpectedAmount(job.getExpectedAmount().add(extra));
+        if(job.getTotalAmount()!=null) job.setTotalAmount(job.getTotalAmount().add(extra));
+        job.setExtraAmount(extra);
+        jobs.save(job);
     }
     /**
      * "Now" requests (options with 0 notice) carry a start that has already passed when a provider accepts.
@@ -559,14 +717,14 @@ public class BookingRequestService {
     }
     /**
      * Opens the single retry window after the first failed payment attempt: deadline becomes
-     * max(current deadline, now + 1 hour), capped at service start. Returns false if it was already opened.
+     * max(current deadline, now + the retry window), capped at service start. Returns false if it was already opened.
      */
     private boolean startRetryWindow(BookingRequest r,Job job) {
         if(r.getPaymentRetryStartedAt()!=null) return false;
         var now=Instant.now();
         var zone=ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
         var serviceStart=job.getStartDatetime().atZone(zone).toInstant();
-        var deadline=now.plus(PAYMENT_RETRY_WINDOW);
+        var deadline=now.plus(Duration.ofMinutes(paymentRetryMinutes));
         if(deadline.isAfter(serviceStart)) deadline=serviceStart;
         r.setPaymentRetryStartedAt(now);
         if(r.getConfirmationExpiresAt()==null || deadline.isAfter(r.getConfirmationExpiresAt())) r.setConfirmationExpiresAt(deadline);
@@ -748,6 +906,10 @@ public class BookingRequestService {
         settleRequest(userId,job);
         event(r,r.getUserId(),null,"BOOKING_COMPLETED",null);
         event(r,providers.findById(job.getAssignedServiceProviderId()).orElseThrow().getUserId(),null,"BOOKING_COMPLETED",null);
+        // Confirming an extension also confirms the earlier part it continued, when that part is waiting too.
+        if(r.getExtendsJobId()!=null && requests.findByJobId(r.getExtendsJobId())
+                .filter(parent -> userId.equals(parent.getUserId()) && "AWAITING_COMPLETION_CONFIRMATION".equals(parent.getStatus())).isPresent())
+            confirmCompletion(userId,r.getExtendsJobId());
         return new Transition(true,"COMPLETED");
     }
     @Transactional
@@ -877,7 +1039,7 @@ public class BookingRequestService {
                 r.getSettlementStatus(),r.getSettlementOperationId(),r.getPaymentFundingMode(),requestMethod(r),
                 times.actualStartedAt(),times.actualFinishedAt(),times.completionConfirmedAt(),
                 market.marketId(),market.marketTimezone(),start,end,market.startUtc(),market.endUtc(),
-                auto.autoCancelAt(),auto.autoCancelHold(),auto.cancellation());
+                auto.autoCancelAt(),auto.autoCancelHold(),auto.cancellation(),r.getExtraAmount(),r.getExtendsJobId());
     }
     private CreateBookingRequest payloadBooking(BookingRequest r) {
         if(r.getPayloadJson()==null)return null;

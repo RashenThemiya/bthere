@@ -20,6 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ServicePricingService {
+    /** First block of each 24-hour period at baseFare, every further block at rate. */
+    public static final String HOURLY_TIERED = "HOURLY_TIERED";
+    public static final Set<String> TIME_BILLING_TYPES = Set.of("HOURLY", "DAILY", "FIXED", HOURLY_TIERED);
+    private static final long DAY_MINUTES = 1440;
+
 
     private final JobRateRepository rateRepository;
     private final CombinationPricingRules pricingRules;
@@ -100,7 +105,7 @@ public class ServicePricingService {
                 .filter(rate -> rate.getEffectiveTo() == null || !rate.getEffectiveTo().isBefore(now))
                 .filter(rate -> "ROUTE_BASED".equals(schedulingModel)
                         ? "ROUTE_BASED".equals(rate.getBillingType())
-                        : Set.of("HOURLY", "DAILY", "FIXED").contains(rate.getBillingType()))
+                        : TIME_BILLING_TYPES.contains(rate.getBillingType()))
                 .filter(rate -> !isAreaRate(rate) || inside(rate, areaLatitude, areaLongitude))
                 .toList();
     }
@@ -126,8 +131,28 @@ public class ServicePricingService {
                         ? 60 : rate.getDurationMinutes();
                 yield rate.getRate().multiply(BigDecimal.valueOf(ceil(minutes, increment)));
             }
+            case HOURLY_TIERED -> tieredAmount(rate, minutes);
             default -> throw new IllegalStateException("Unsupported time billing type");
         };
+    }
+
+    /**
+     * HOURLY_TIERED: in every started 24-hour period the first block costs baseFare and each further block costs
+     * rate, so a full day costs baseFare + (blocks per day - 1) x rate. A booking shorter than one block pays one block.
+     * Example with blocks of 60 minutes, baseFare 1500 and rate 150: 1 h = 1500, 3 h = 1800, 24 h = 4950, 25 h = 6450.
+     */
+    private BigDecimal tieredAmount(JobRate rate, long minutes) {
+        if (rate.getBaseFare() == null) throw new IllegalStateException("Selected tiered price has no first-block price");
+        int increment = rate.getDurationMinutes() == null || rate.getDurationMinutes() < 1 ? 60 : rate.getDurationMinutes();
+        long fullDays = minutes / DAY_MINUTES;
+        long rest = minutes % DAY_MINUTES;
+        BigDecimal amount = fullDays == 0 ? BigDecimal.ZERO
+                : cycleAmount(rate, ceil(DAY_MINUTES, increment)).multiply(BigDecimal.valueOf(fullDays));
+        return rest == 0 ? amount : amount.add(cycleAmount(rate, ceil(rest, increment)));
+    }
+
+    private BigDecimal cycleAmount(JobRate rate, long blocks) {
+        return rate.getBaseFare().add(rate.getRate().multiply(BigDecimal.valueOf(blocks - 1)));
     }
 
     private long ceil(long value, long unit) {

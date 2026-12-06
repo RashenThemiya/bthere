@@ -141,6 +141,16 @@ class WalletServiceTest {
         when(bookingRequests.findByJobId(100L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.reserveBooking(25L,100L)).hasMessageContaining("Sandbox earnings");
     }
+    @Test void customerExtraGoesWhollyToTheProviderOutsideThePlatformFee() {
+        var r=cardFixture();
+        r.setQuotedAmount(new BigDecimal("25"));r.setProviderEarnings(new BigDecimal("23"));
+        job.setExpectedAmount(new BigDecimal("25"));job.setTotalAmount(new BigDecimal("25"));
+        job.setProviderEarnings(new BigDecimal("23"));job.setExtraAmount(new BigDecimal("5"));
+        var result=service.settleCardBooking(25L,100L);
+        assertThat(result.platformFee()).isEqualByComparingTo("2");
+        assertThat(result.providerEarnings()).isEqualByComparingTo("23");
+        assertThat(balances.get(42L).getAvailableBalance()).isEqualByComparingTo("23");
+    }
     @Test void fullCommissionStillRecordsZeroNetEarnings() {
         var r=cardFixture();r.setPlatformFeePercentage(new BigDecimal("100"));r.setPlatformFee(new BigDecimal("20"));r.setProviderEarnings(BigDecimal.ZERO);
         job.setPlatformFeePercentage(r.getPlatformFeePercentage());job.setPlatformFee(r.getPlatformFee());job.setProviderEarnings(BigDecimal.ZERO);

@@ -22,9 +22,26 @@ public class CustomerBookingRequestController {
                        @Valid @RequestBody Create input) {return service.create(user.id(),key,input);}
     @GetMapping("/booking-requests/{id}")
     public View get(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id) {return service.get(user.id(),id);}
+    /** Optional body {"extraAmount": 180.00}: total extra offered to providers this time (see extra-pay-options). */
     @PostMapping("/booking-requests/{id}/retry") @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public View retry(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id,
-                      @RequestHeader("Idempotency-Key") String key) {return service.retry(user.id(),id,key);}
+                      @RequestHeader("Idempotency-Key") String key,@Valid @RequestBody(required=false) Retry input) {
+        return service.retry(user.id(),id,key,input==null?null:input.extraAmount());
+    }
+    /** Extend a paid booking by whole hours from its end; pay with the returned request's confirm endpoints. */
+    @PostMapping("/bookings/{jobId}/extensions") @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public View extend(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long jobId,
+                       @RequestHeader("Idempotency-Key") String key,@Valid @RequestBody Extend input) {
+        return service.extend(user.id(),jobId,key,input);
+    }
+    @GetMapping("/bookings/{jobId}/extensions")
+    public List<View> extensions(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long jobId) {
+        return service.extensions(user.id(),jobId);
+    }
+    @GetMapping("/booking-requests/{id}/extra-pay-options")
+    public ExtraPayOptions extraPayOptions(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id) {
+        return service.extraPayOptions(user.id(),id);
+    }
     @PostMapping("/booking-requests/{id}/confirm")
     public Checkout confirm(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id,@Valid @RequestBody Confirm input) {
         return service.confirm(user.id(),id,input);

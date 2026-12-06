@@ -67,6 +67,12 @@ variable "enable_push_notifications" {
   default     = false
 }
 
+variable "enable_schema_migrations" {
+  description = "Run Flyway migrations (V003 onwards) at application startup. Grant the application database user ALTER, CREATE, INDEX, REFERENCES and DROP first (see STAGING_DATABASE_PREPARATION.md), or new tasks cannot start."
+  type        = bool
+  default     = false
+}
+
 variable "autoscaling_max_tasks" {
   description = "Maximum ECS tasks; raise only after validating database capacity and cost."
   type        = number

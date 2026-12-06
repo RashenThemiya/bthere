@@ -75,6 +75,22 @@ class ServicePricingServiceTest {
                 BigDecimal.ZERO, BigDecimal.ZERO)).containsExactly(45L, 46L);
     }
 
+    @Test void tieredHourlyChargesTheFirstHourOfEachDayAtBaseFareAndEveryOtherHourAtRate() {
+        var tiered = rate(1, "150");
+        tiered.setBillingType("HOURLY_TIERED"); tiered.setBaseFare(new BigDecimal("1500")); tiered.setDurationMinutes(60);
+        java.util.function.LongFunction<BigDecimal> forMinutes = minutes -> service.calculate(1L, 2L, 12L, "TIME_BASED",
+                start, start.plusMinutes(minutes), null, null, null, List.of()).amount();
+
+        assertThat(forMinutes.apply(30)).isEqualByComparingTo("1500");      // shorter than an hour pays one hour
+        assertThat(forMinutes.apply(60)).isEqualByComparingTo("1500");
+        assertThat(forMinutes.apply(61)).isEqualByComparingTo("1650");      // a started hour counts
+        assertThat(forMinutes.apply(3 * 60)).isEqualByComparingTo("1800");
+        assertThat(forMinutes.apply(24 * 60)).isEqualByComparingTo("4950");  // 1500 + 23 x 150
+        assertThat(forMinutes.apply(25 * 60)).isEqualByComparingTo("6450");  // next day starts at 1500 again
+        assertThat(forMinutes.apply(26 * 60)).isEqualByComparingTo("6600");
+        assertThat(forMinutes.apply(48 * 60)).isEqualByComparingTo("9900");
+    }
+
     @Test void discoveryReturnsEmptyForUnconditionalRates() {
         rate(1, "100");
         assertThat(service.pricingFieldIds(1L, 2L, 12L, "TIME_BASED", null, null)).isEmpty();

@@ -299,7 +299,12 @@ public class WalletService {
                 || !currency.equals(request.getCurrencyCode()) || job.getPlatformFeePercentage()==null
                 || request.getPlatformFeePercentage()==null || job.getPlatformFee()==null || job.getProviderEarnings()==null)
             throw new ConflictException("Saved booking amounts or commission snapshot changed");
-        var split=com.jobhub.service.market.PlatformFeeService.allocate(gross,job.getPlatformFeePercentage(),"SNAPSHOT");
+        // A customer's extra (Job.extraAmount) is part of the gross but goes wholly to the provider, outside the fee.
+        BigDecimal extra=job.getExtraAmount()==null?BigDecimal.ZERO.setScale(2):money(job.getExtraAmount(),currency);
+        if(extra.signum()<0 || extra.compareTo(gross)>0)throw new ConflictException("Saved booking extra amount is invalid");
+        var base=com.jobhub.service.market.PlatformFeeService.allocate(gross.subtract(extra),job.getPlatformFeePercentage(),"SNAPSHOT");
+        var split=new com.jobhub.service.market.PlatformFeeService.Allocation(base.percentage(),base.source(),base.platformFee(),
+                base.providerEarnings().add(extra));
         if(split.percentage().compareTo(request.getPlatformFeePercentage())!=0
                 || split.platformFee().compareTo(nonnegative(job.getPlatformFee(),currency))!=0
                 || split.platformFee().compareTo(nonnegative(request.getPlatformFee(),currency))!=0
@@ -428,6 +433,8 @@ public class WalletService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.jobhub.repository.job.ProviderPenaltyRepository penalties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.jobhub.service.customer.PenaltyHold penaltyHold;
 
     /**
      * Collects as much of an outstanding provider penalty as the provider's AVAILABLE balance allows: the customer's
@@ -504,6 +511,7 @@ public class WalletService {
         for (Long id : penalties.outstandingIds(providerUserId, currency(currency))) {
             if (collectProviderPenalty(id, actorId).signum() <= 0) break;
         }
+        if (penaltyHold != null) penaltyHold.update(providerUserId);
     }
 
     @Transactional(readOnly = true)

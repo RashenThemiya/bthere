@@ -56,3 +56,39 @@ Both the migration client and application must verify the RDS server certificate
 3. Initialize a **new empty** staging database using the reviewed migration; create and test a least-privilege database user and securely populate the application secret. Verify the configured super-admin identity and sender email.
 4. Start one ECS task deliberately, inspect its logs and readiness, and test registration, authentication and key application flows. SES is still in sandbox until AWS grants production access.
 5. Enable autoscaling only after testing concurrent workers, payment operations and notification delivery. `desired_count` is ignored by Terraform after creation; enabling/disabling autoscaling is not a reliable stop switch for an existing service.
+
+## Schema changes after the baseline (Flyway)
+
+Changes after V001 + V002 are versioned SQL files in `src/main/resources/db/migration` (`V003__extra_pay.sql`
+onwards), applied by Flyway when the application starts with `FLYWAY_ENABLED=true` (Terraform
+`enable_schema_migrations`). On the first run Flyway records the existing schema as version 2 in
+`flyway_schema_history` and then applies V003 and later. Flyway runs before Hibernate `validate`, so a task only
+becomes ready once its migrations are in place. MySQL DDL commits implicitly: a failed migration can leave a partial
+change that needs inspection before a retry.
+
+Checked on 2026-12-07 against disposable MySQL 8.4: V001 + V002, then Flyway (baseline 2, V003 applied), then
+Hibernate `validate` of all 105 entities passed. Flyway 11.7 warns that MySQL 8.4 is newer than it has tested.
+
+One-time setup, in this order:
+
+1. With the RDS master credential (the same private one-off task approach as the initialization), allow the
+   application user to change the schema:
+
+   ```sql
+   GRANT ALTER, CREATE, INDEX, REFERENCES, DROP ON `jobhub`.* TO 'bthere_app'@'%';
+   ```
+
+   Use the real database name and user host from the initialization. A separate migration login is also supported
+   (`SPRING_FLYWAY_USER` / `SPRING_FLYWAY_PASSWORD` from the secret) if the application user should stay DML-only.
+   **Done on 2026-12-07** with a one-off Fargate task (migration image `migration-bd0f49862a6f39b5`, the app's
+   security group, a temporary execution role allowed to read only the RDS master secret). The role and task
+   definition were deleted afterwards. `SHOW GRANTS` confirmed SELECT, INSERT, UPDATE, DELETE, CREATE, DROP,
+   REFERENCES, INDEX, ALTER on `jobhub`.*.
+2. Set `enable_schema_migrations = true` (the Terraform workflow sets `TF_VAR_enable_schema_migrations`) and apply
+   Terraform. On 2026-12-07 `FLYWAY_ENABLED=true` was added directly to task definition `bthere-staging-app:8`
+   ahead of the deploy, which copies the current task definition; the workflow setting keeps Terraform in step. Without step 1, new tasks fail
+   at startup and ECS keeps the previous task running.
+3. Deploy the image that contains the migrations. Check the logs for `Successfully applied` and the readiness
+   endpoint.
+
+Never edit an applied migration: add a new version. Local databases keep `JPA_DDL_AUTO=update` and leave Flyway off.

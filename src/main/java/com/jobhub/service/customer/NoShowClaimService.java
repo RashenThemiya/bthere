@@ -60,6 +60,7 @@ public class NoShowClaimService {
     private final WalletService wallets;
     private final S3PrivateDocumentService documents;
     private final AuditService audit;
+    private final PenaltyHold hold;
 
     // ---------- provider ----------
 
@@ -230,6 +231,7 @@ public class NoShowClaimService {
             row.setPenaltyAmount(penalty); row.setPenaltyId(p.getPenaltyId());
             row = cancellations.saveAndFlush(row);
             wallets.collectProviderPenalty(p.getPenaltyId(), adminId);
+            hold.update(c.getProviderUserId());
             c.setPenaltyAmount(penalty); c.setPenaltyId(p.getPenaltyId());
             var provider = providers.findById(c.getServiceProviderId()).orElse(null);
             if (provider != null && bookingCancellations.suspendIfOverLimit(provider, policy, c.getProviderUserId())) {

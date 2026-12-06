@@ -42,7 +42,33 @@ public final class BookingRequestsApi {
                        /* autoCancelAt: UTC time a CONFIRMED, unstarted booking will be cancelled automatically (null
                           otherwise); autoCancelHold: null, PROVIDER_ARRIVED or START_CODE_TRIED; cancellation: set
                           once CANCELLED. */
-                       Instant autoCancelAt,String autoCancelHold,CancellationApi.CancellationSummary cancellation) {}
+                       Instant autoCancelAt,String autoCancelHold,CancellationApi.CancellationSummary cancellation,
+                       /* extraAmount: what the customer added on retry (included in expectedAmount and providerEarnings). */
+                       BigDecimal extraAmount,
+                       /* extendsJobId: set when this request extends that booking (see Extend). */
+                       Long extendsJobId) {}
+
+    /**
+     * Extend a booking: hours more, starting at its current end. paymentMethod defaults to the booking's own.
+     * Priced like a new booking; the same provider is rung first.
+     */
+    public record Extend(@NotNull @Min(1) @Max(24) Integer hours, @Pattern(regexp = "CARD|WALLET") String paymentMethod) {}
+
+    /** Optional retry body: the total extra to offer this time (LKR). Omitted keeps the previous round's extra. */
+    public record Retry(@DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal extraAmount) {}
+    public record ExtraPayChoice(BigDecimal percentage, BigDecimal extraAmount, BigDecimal totalAmount) {}
+    /** What the "add extra" screen shows for an unmatched request. Amounts in LKR. */
+    public record ExtraPayOptions(Long requestId, boolean available, String currencyCode, BigDecimal baseAmount,
+                                  BigDecimal currentExtraAmount, List<ExtraPayChoice> choices, boolean customAllowed,
+                                  BigDecimal minimumExtraAmount, BigDecimal maximumExtraAmount) {}
+    public record ExtraPaySettings(Long optionId, boolean enabled, List<BigDecimal> percentages, boolean customAllowed,
+                                   BigDecimal maxPercentage) {}
+    public record ExtraPaySettingsUpdate(@NotNull Boolean enabled,
+                                         @NotNull @Size(min = 1, max = 5) List<@NotNull @DecimalMin("0.01") @DecimalMax("100.00")
+                                                 @Digits(integer = 3, fraction = 2) BigDecimal> percentages,
+                                         @NotNull Boolean customAllowed,
+                                         @NotNull @DecimalMin("0.01") @DecimalMax("100.00") @Digits(integer = 3, fraction = 2)
+                                         BigDecimal maxPercentage) {}
     public record Offer(Long offerId, Long requestId, String status, Instant expiresAt,
                         Long serviceTypeId, Long optionId, String deliveryMode,
                         LocalDateTime startDatetime, LocalDateTime expectedEndDatetime,
@@ -54,7 +80,9 @@ public final class BookingRequestsApi {
                         Long marketId,String marketTimezone,Instant startDatetimeUtc,Instant expectedEndDatetimeUtc,
                         Instant requestedPickupTimeUtc,
                         /** Caregiver CG_HOSPITAL_NAME answer; null when not answered or not applicable. */
-                        String hospitalName) {}
+                        String hospitalName,
+                        /** Set when the offer extends that booking of the same customer ("Extend +2 h"). */
+                        Long extendsJobId) {}
     public record Confirm(@NotBlank @Pattern(regexp="VISA|MASTER") String cardMethod,
                           @NotBlank @Size(max=100) String firstName,
                           @NotBlank @Size(max=100) String lastName,

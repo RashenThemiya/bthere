@@ -58,6 +58,24 @@ Supported time billing types:
 - `HOURLY`: `rate` is charged per `durationMinutes` increment (defaults to 60).
 - `DAILY`: `rate` is charged for every started 24-hour period.
 - `FIXED`: one fixed `rate` per booking.
+- `HOURLY_TIERED`: in every started 24-hour period the first `durationMinutes`
+  block (default 60) costs `baseFare` and each further block costs `rate`. A
+  booking shorter than one block pays one block. Example with `baseFare` 1500
+  and `rate` 150: 1 hour = 1500, 3 hours = 1800, 24 hours = 4950 (1500 + 23 x
+  150), 25 hours = 6450 (the next day starts at 1500 again).
+
+```json
+{
+  "optionId": 1,
+  "billingType": "HOURLY_TIERED",
+  "durationMinutes": 60,
+  "baseFare": 1500,
+  "rate": 150
+}
+```
+
+`HOURLY_TIERED` requires `baseFare` and `rate` and rejects `pricePerKm` and
+`minimumFare`.
 
 The same geographical fields can be added to create a time-price override.
 

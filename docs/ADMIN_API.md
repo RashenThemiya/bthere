@@ -336,8 +336,9 @@ and fields explicitly set to `null` have the same meaning. `billingType` and
 and `optionId: null` selects legacy service-level pricing.
 
 Time-based and legacy service-level pricing require `billingType` to be `HOURLY`,
-`DAILY`, or `FIXED`, and require `rate`. They reject `baseFare`, `pricePerKm`, and
-`minimumFare`. Route-based options require `billingType: ROUTE_BASED`, `baseFare`,
+`DAILY`, `FIXED` or `HOURLY_TIERED`, and require `rate`. They reject `baseFare`, `pricePerKm`, and
+`minimumFare`, except that `HOURLY_TIERED` requires `baseFare` (the first hour of each
+24-hour period; `rate` is each further hour). See PRICING_API.md. Route-based options require `billingType: ROUTE_BASED`, `baseFare`,
 `pricePerKm`, and `minimumFare`; they reject `rate` and `durationMinutes`.
 
 The four geographical override fields are optional, but must either all be null or
