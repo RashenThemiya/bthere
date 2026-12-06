@@ -1,6 +1,8 @@
 package com.jobhub.service.customer;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jobhub.entity.job.BookingDispatchEvent;
 import io.jsonwebtoken.Jwts;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,43 +46,28 @@ public class BookingPushGateway {
             Map.entry("CHAT_MESSAGE_FROM_PROVIDER",new String[]{"New message from your provider","Open the app to read it."}),
             Map.entry("CHAT_MESSAGE_FROM_CUSTOMER",new String[]{"New message from your customer","Open the app to read it."}),
             Map.entry("BOOKING_CANCELLED_BY_CUSTOMER",new String[]{"Booking cancelled by customer","The customer cancelled this booking. Your slot is free again."}));
+    /** The offer that rings like an incoming call. */
+    static final String RINGING="BOOKING_OFFER";
+    /** iOS sound for a ringing offer, bundled in the app (iOS plays the default sound when it is missing). */
+    static final String RING_SOUND_IOS="booking_ring.caf";
     private final ObjectMapper mapper;
     private final String credentialsPath;
+    private final String credentialsJson;
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private JsonNode credentials;
     private String accessToken;
     private Instant tokenExpiry=Instant.EPOCH;
-    public BookingPushGateway(ObjectMapper mapper,@Value("${booking.push.service-account-file:}") String path){this.mapper=mapper;this.credentialsPath=path;}
-    public boolean enabled(){return !credentialsPath.isBlank();}
+    public BookingPushGateway(ObjectMapper mapper,@Value("${booking.push.service-account-file:}") String path,
+                              @Value("${booking.push.service-account-json:}") String json){
+        this.mapper=mapper;this.credentialsPath=path==null?"":path.trim();this.credentialsJson=json==null?"":json.trim();
+    }
+    public boolean enabled(){return !credentialsJson.isEmpty() || !credentialsPath.isEmpty();}
     public boolean send(String deviceToken,BookingDispatchEvent event) throws Exception {
-        var credentials=mapper.readTree(Files.readString(Path.of(credentialsPath)));
+        var credentials=credentials();
         String project=credentials.path("project_id").asText();
         if(!project.matches("[a-z][a-z0-9-]{4,62}")) throw new IllegalStateException("Invalid push project");
         String token=token(credentials);
-        var message=mapper.createObjectNode();message.put("token",deviceToken);
-        var data=message.putObject("data");
-        data.put("eventId",event.getEventId().toString());data.put("requestId",event.getRequestId().toString());
-        data.put("type",event.getEventType());
-        if(event.getOfferId()!=null)data.put("offerId",event.getOfferId().toString());
-        if(event.getJobId()!=null)data.put("jobId",event.getJobId().toString());
-        if(event.getExpiresAt()!=null)data.put("expiresAt",event.getExpiresAt().toString());
-        boolean incoming="BOOKING_OFFER".equals(event.getEventType());
-        // Offer notifications ring through the app-created channel. Revocations are data updates.
-        String[] visible=VISIBLE.get(event.getEventType());
-        if(visible!=null) {
-            var notification=message.putObject("notification");notification.put("title",visible[0]);notification.put("body",visible[1]);
-        }
-        long ttl=event.getExpiresAt()==null?300:Math.max(0,Duration.between(Instant.now(),event.getExpiresAt()).toSeconds());
-        var android=message.putObject("android");android.put("priority","HIGH");android.put("ttl",ttl+"s");
-        String tag=(event.getEventType()!=null && event.getEventType().startsWith("CHAT_")?"chat-":"booking-")+event.getRequestId();
-        android.put("collapse_key",tag);
-        if(message.has("notification")){
-            var n=android.putObject("notification");n.put("channel_id",incoming?"booking_calls":"booking_updates");n.put("sound","default");n.put("tag",tag);
-        }
-        var apns=message.putObject("apns");var headers=apns.putObject("headers");headers.put("apns-expiration",Long.toString(Instant.now().getEpochSecond()+ttl));
-        headers.put("apns-priority",message.has("notification")?"10":"5");
-        var aps=apns.putObject("payload").putObject("aps");aps.put("content-available",1);
-        if(message.has("notification"))aps.put("sound","default");
-        var body=mapper.createObjectNode();body.set("message",message);
+        var body=mapper.createObjectNode();body.set("message",message(deviceToken,event,Instant.now()));
         var response=client.send(HttpRequest.newBuilder(URI.create("https://fcm.googleapis.com/v1/projects/"+project+"/messages:send"))
                 .timeout(Duration.ofSeconds(5)).header("Authorization","Bearer "+token).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),HttpResponse.BodyHandlers.ofString());
@@ -90,7 +77,59 @@ public class BookingPushGateway {
         if(response.statusCode()==404 && response.body().contains("UNREGISTERED"))return false;
         throw new IllegalStateException("Push delivery returned HTTP "+response.statusCode());
     }
-    private synchronized String token(com.fasterxml.jackson.databind.JsonNode credentials) throws Exception {
+    /**
+     * Builds the FCM v1 message. Visible events carry a notification the system shows by itself. A ringing offer is
+     * different on Android: it is data-only, so the app's background handler runs and shows a full-screen,
+     * looping call-style alert until the provider answers, the offer expires or OFFER_CANCELLED arrives. On iOS the
+     * same offer is a time-sensitive alert with a ringtone, because a call screen there is reserved for real calls.
+     */
+    ObjectNode message(String deviceToken,BookingDispatchEvent event,Instant now) {
+        var message=mapper.createObjectNode();message.put("token",deviceToken);
+        var data=message.putObject("data");
+        data.put("eventId",event.getEventId().toString());data.put("requestId",event.getRequestId().toString());
+        data.put("type",event.getEventType());
+        if(event.getOfferId()!=null)data.put("offerId",event.getOfferId().toString());
+        if(event.getJobId()!=null)data.put("jobId",event.getJobId().toString());
+        if(event.getExpiresAt()!=null)data.put("expiresAt",event.getExpiresAt().toString());
+        String[] visible=VISIBLE.get(event.getEventType());
+        boolean ringing=RINGING.equals(event.getEventType());
+        // Text the app shows itself: the ringing screen, and foreground banners for every visible event.
+        if(visible!=null){data.put("title",visible[0]);data.put("body",visible[1]);}
+        // Revocations and other silent types stay data updates; a ringing offer is drawn by the app on Android.
+        if(visible!=null && !ringing) {
+            var notification=message.putObject("notification");notification.put("title",visible[0]);notification.put("body",visible[1]);
+        }
+        long ttl=event.getExpiresAt()==null?300:Math.max(0,Duration.between(now,event.getExpiresAt()).toSeconds());
+        var android=message.putObject("android");android.put("priority","HIGH");android.put("ttl",ttl+"s");
+        String tag=(event.getEventType()!=null && event.getEventType().startsWith("CHAT_")?"chat-":"booking-")+event.getRequestId();
+        android.put("collapse_key",tag);
+        if(message.has("notification")){
+            var n=android.putObject("notification");n.put("channel_id","booking_updates");n.put("sound","default");n.put("tag",tag);
+        }
+        boolean alert=visible!=null;
+        var apns=message.putObject("apns");var headers=apns.putObject("headers");headers.put("apns-expiration",Long.toString(now.getEpochSecond()+ttl));
+        headers.put("apns-priority",alert?"10":"5");
+        var aps=apns.putObject("payload").putObject("aps");aps.put("content-available",1);
+        if(ringing){
+            headers.put("apns-push-type","alert");
+            var a=aps.putObject("alert");a.put("title",visible[0]);a.put("body",visible[1]);
+            aps.put("sound",RING_SOUND_IOS);
+            // Breaks through Focus modes and scheduled summaries when the app has the Time Sensitive capability.
+            aps.put("interruption-level","time-sensitive");
+            aps.put("thread-id",tag);
+        } else if(alert) aps.put("sound","default");
+        return message;
+    }
+    private synchronized JsonNode credentials() throws Exception {
+        if(credentials!=null)return credentials;
+        // Prefer the key injected from the secret store; the file path remains for servers that mount a file.
+        String raw=!credentialsJson.isEmpty()?credentialsJson:Files.readString(Path.of(credentialsPath));
+        JsonNode value;
+        try{value=mapper.readTree(raw);}catch(Exception ex){throw new IllegalStateException("Push credentials are not valid JSON");}
+        if(value==null || !value.isObject())throw new IllegalStateException("Push credentials are not a JSON object");
+        credentials=value;return credentials;
+    }
+    private synchronized String token(JsonNode credentials) throws Exception {
         if(accessToken!=null && Instant.now().isBefore(tokenExpiry))return accessToken;
         String pem=credentials.path("private_key").asText().replace("-----BEGIN PRIVATE KEY-----","").replace("-----END PRIVATE KEY-----","").replaceAll("\\s","");
         PrivateKey key=KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)));

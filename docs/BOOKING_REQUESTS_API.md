@@ -121,6 +121,7 @@ BOOKING_PAYHERE_RETURN_URL=https://<frontend>/payment-return
 BOOKING_PAYHERE_CANCEL_URL=https://<frontend>/payment-cancel
 BOOKING_VERIFICATION_KEY=<base64-encoded 32 random bytes>
 BOOKING_PUSH_SERVICE_ACCOUNT_FILE=<server-local Firebase service-account JSON path>
+BOOKING_PUSH_SERVICE_ACCOUNT_JSON=<the Firebase service-account JSON itself; preferred over the file>
 ```
 
 Select PAYHERE in existing admin gateway settings as well. Sandbox is the default;
@@ -346,9 +347,12 @@ OFFER_DECLINED, OFFER_ACCEPTED, OFFER_CANCELLED, PROVIDER_ACCEPTED,
 BOOKING_CONFIRMED, BOOKING_STARTED, COMPLETION_REQUESTED, BOOKING_COMPLETED and review/terminal events.
 
 When Firebase credentials are configured, a worker sends FCM HTTP v1 messages
-with high Android priority, offer expiry TTL and an Android booking_calls channel
-(booking_updates for ordinary booking notifications). Register those channels in
-the Android app. Data includes IDs/type/expiry only; apps fetch authorized details.
+with high Android priority and offer expiry TTL. Ordinary visible events carry a
+system notification on the Android booking_updates channel. BOOKING_OFFER is
+data-only on Android, so the provider app's background handler shows its own
+looping call-style alert (create a booking_calls channel for it); on iOS it is a
+time-sensitive alert with the bundled booking_ring.caf sound. Data includes
+IDs/type/expiry and, for visible events, title/body; apps fetch authorized details.
 The app must stop ringing on accept/decline/revocation/expiry and must deduplicate
 eventId. Push delivery can retry and therefore repeat. iOS needs APNs credentials
 configured in Firebase, notification permissions and its native handlers.

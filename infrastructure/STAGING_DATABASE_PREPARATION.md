@@ -27,6 +27,7 @@ The existing Secrets Manager secret is currently an empty container without a us
 - `JWT_SECRET` and `OTP_HASH_SECRET`: independent high-entropy secrets of at least 32 UTF-8 bytes.
 - `BOOKING_VERIFICATION_KEY`: an independently generated base64 encoding of 32 random bytes. It also derives chat and bank-account encryption keys unless separate keys are configured; retain it securely and plan migrations before rotation.
 - `SUPER_ADMIN_PASSWORD`: a unique strong initial password. The current application requires it at every startup while super-admin bootstrap is enabled; choose and manage its credentials before starting the task. Review the default admin username and email as well.
+- `BOOKING_PUSH_SERVICE_ACCOUNT_JSON` (optional, for push notifications): the whole Firebase service-account JSON key as one string. Add it before setting `enable_push_notifications = true` in Terraform; without that flag the key is not injected and push stays off.
 
 Never commit these values, put them in Terraform state, paste them into chat, or place them in logs. Do not populate the application secret with dummy database values just to make it appear complete. The ECS execution role needs access to the secret, and running tasks must be replaced to pick up changes.
 

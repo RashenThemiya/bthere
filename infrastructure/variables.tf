@@ -61,6 +61,12 @@ variable "enable_autoscaling" {
   default     = false
 }
 
+variable "enable_push_notifications" {
+  description = "Inject BOOKING_PUSH_SERVICE_ACCOUNT_JSON from the application secret. Add that key to the secret first, or new tasks cannot start."
+  type        = bool
+  default     = false
+}
+
 variable "autoscaling_max_tasks" {
   description = "Maximum ECS tasks; raise only after validating database capacity and cost."
   type        = number

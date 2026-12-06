@@ -158,7 +158,11 @@ resource "aws_ecs_task_definition" "app" {
       { name = "NOTIFICATIONS_WS_BROADCAST", value = "redis" }
     ]
     secrets = concat(
-      [for key in ["DB_URL", "DB_USERNAME", "DB_PASSWORD", "JWT_SECRET", "OTP_HASH_SECRET", "BOOKING_VERIFICATION_KEY", "SUPER_ADMIN_PASSWORD"] : {
+      [for key in concat(
+        ["DB_URL", "DB_USERNAME", "DB_PASSWORD", "JWT_SECRET", "OTP_HASH_SECRET", "BOOKING_VERIFICATION_KEY", "SUPER_ADMIN_PASSWORD"],
+        # Firebase service-account JSON for push; ECS refuses to start a task if the key is missing from the secret.
+        var.enable_push_notifications ? ["BOOKING_PUSH_SERVICE_ACCOUNT_JSON"] : []
+        ) : {
         name      = key
         valueFrom = "${var.application_secret_arn}:${key}::"
       }],
