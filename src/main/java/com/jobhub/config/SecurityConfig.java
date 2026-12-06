@@ -38,7 +38,8 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(List.of(
                 "http://localhost:5173",
                 "http://localhost:54421",
-                "https://bthere-admin-web.vercel.app"
+                "https://bthere-admin-web.vercel.app",
+                "https://bthere-admin-staging-backend.vercel.app"
         ));
         configuration.setAllowedMethods(List.of(
                 "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"
