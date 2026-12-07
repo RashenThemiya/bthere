@@ -133,6 +133,68 @@ class ProviderDocumentServiceTest {
         verify(documents,never()).save(any());
     }
 
+    private CreateDocumentTypeRequest presentation(String code, com.jobhub.dto.provider.DocumentCaptureConfig capture) {
+        return new CreateDocumentTypeRequest("NIC",null,false,null,null,null,code,capture);
+    }
+
+    @Test void adminSetsCodeAndNormalizedCaptureConfigAndLegacyPutKeepsThem() {
+        when(types.save(any())).thenAnswer(i->i.getArgument(0));
+        var result=service.updateDocumentType(1L,presentation("NIC_FRONT",
+                new com.jobhub.dto.provider.DocumentCaptureConfig("id_card",null,1.586,null)));
+        assertThat(result.code()).isEqualTo("NIC_FRONT");
+        assertThat(result.captureConfig()).isEqualTo(
+                new com.jobhub.dto.provider.DocumentCaptureConfig("ID_CARD","ANY",1.586,true));
+        // Older admin clients send neither field: both are kept.
+        result=service.updateDocumentType(1L,new CreateDocumentTypeRequest("NIC",null,false,null,null));
+        assertThat(result.code()).isEqualTo("NIC_FRONT");
+        assertThat(result.captureConfig().guideType()).isEqualTo("ID_CARD");
+        // "" removes the code.
+        assertThat(service.updateDocumentType(1L,presentation("",null)).code()).isNull();
+        verifyNoInteractions(documents,approvals);
+    }
+
+    @Test void typeWithoutPresentationMetadataReturnsNulls() {
+        when(types.save(any())).thenAnswer(i->i.getArgument(0));
+        var result=service.updateDocumentType(1L,new CreateDocumentTypeRequest("NIC",null,false,null,null));
+        assertThat(result.code()).isNull();
+        assertThat(result.captureConfig()).isNull();
+    }
+
+    @Test void invalidOrDuplicatePresentationMetadataIsRejected() {
+        assertThatThrownBy(()->service.updateDocumentType(1L,presentation(null,
+                new com.jobhub.dto.provider.DocumentCaptureConfig("BARCODE",null,null,null)))).hasMessageContaining("guideType");
+        assertThatThrownBy(()->service.updateDocumentType(1L,presentation(null,
+                new com.jobhub.dto.provider.DocumentCaptureConfig("FREE","DIAGONAL",null,null)))).hasMessageContaining("preferredOrientation");
+        assertThatThrownBy(()->service.updateDocumentType(1L,presentation(null,
+                new com.jobhub.dto.provider.DocumentCaptureConfig("FREE",null,9.0,null)))).hasMessageContaining("suggestedAspectRatio");
+        assertThatThrownBy(()->service.updateDocumentType(1L,presentation("nic front",null))).hasMessageContaining("Code must be");
+        when(types.existsByCodeAndDocumentTypeIdNot("NIC_FRONT",1L)).thenReturn(true);
+        assertThatThrownBy(()->service.updateDocumentType(1L,presentation("NIC_FRONT",null)))
+                .isInstanceOf(com.jobhub.exception.ConflictException.class);
+        verify(types,never()).save(any());
+    }
+
+    @Test void partCaptureOverrideIsStoredAndUnusedOverrideStaysOutOfStoredJson() {
+        when(types.save(any())).thenAnswer(i->i.getArgument(0));
+        var front=new DocumentPartDefinition("FRONT","Front",true,1,5,List.of("image/jpeg"))
+                .withCaptureConfig(new com.jobhub.dto.provider.DocumentCaptureConfig("ID_CARD","LANDSCAPE",1.586,false));
+        var extra=new DocumentPartDefinition("EXTRA","Pages",false,3,5,List.of("application/pdf"));
+        var result=service.updateDocumentType(1L,new CreateDocumentTypeRequest("NIC",null,false,null,null,List.of(front,extra)));
+        assertThat(result.parts().get(0).captureConfig().allowFreeCrop()).isFalse();
+        assertThat(result.parts().get(1).captureConfig()).isNull();
+        assertThat(type.getPartsJson()).contains("\"captureConfig\"").containsOnlyOnce("captureConfig");
+    }
+
+    @Test void captureConfigNeverAffectsSubmission() {
+        type.setCaptureConfigJson("{\"guideType\":\"ID_CARD\",\"preferredOrientation\":\"LANDSCAPE\",\"suggestedAspectRatio\":1.586,\"allowFreeCrop\":true}");
+        assertThatCode(() -> service.addDocument(25L, request(null, null))).doesNotThrowAnyException();
+    }
+
+    @Test void storedPartsWithUnknownFieldsStillRead() {
+        assertThat(DocumentParts.definitions("[{\"code\":\"FRONT\",\"label\":\"F\",\"required\":true,\"maximumFiles\":1,"
+                + "\"maximumFileSizeMb\":5,\"allowedFileTypes\":[\"image/jpeg\"],\"futureField\":1}]")).hasSize(1);
+    }
+
     @Test void uploadOnlyUsesTypeNameAndOptionalMetadata() {
         var result = service.addDocument(25L, request(null, null));
         assertThat(result.documentName()).isEqualTo("NIC");

@@ -8,6 +8,10 @@ public record DocumentTypeResponse(
         String status,
         String issuedDateMode,
         String expiryDateMode,
-        java.util.List<DocumentPartDefinition> parts
+        java.util.List<DocumentPartDefinition> parts,
+        /* Stable identifier, the same on every server; null when not configured. */
+        String code,
+        /* Presentation-only capture guide; null means free crop. */
+        DocumentCaptureConfig captureConfig
 ) {
 }

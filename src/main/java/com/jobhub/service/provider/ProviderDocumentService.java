@@ -71,6 +71,7 @@ public class ProviderDocumentService {
         type.setRequired(false);
         configureDateModes(type, request);
         configureParts(type, request);
+        configurePresentation(type, null, request);
         type.setStatus("ACTIVE");
         return toTypeResponse(documentTypeRepository.save(type));
     }
@@ -90,6 +91,7 @@ public class ProviderDocumentService {
         type.setDescription(optional(request.description()));
         configureDateModes(type, request);
         configureParts(type, request);
+        configurePresentation(type, documentTypeId, request);
         return toTypeResponse(documentTypeRepository.save(type));
     }
 
@@ -278,8 +280,32 @@ public class ProviderDocumentService {
                 type.getStatus(),
                 type.effectiveIssuedDateMode(),
                 type.effectiveExpiryDateMode(),
-                type.effectiveParts()
+                type.effectiveParts(),
+                type.getCode(),
+                type.effectiveCaptureConfig()
         );
+    }
+
+    /** code and captureConfig: omitted/null keeps the stored value (legacy clients); "" removes the code. */
+    private void configurePresentation(DocumentType type, Long existingId, CreateDocumentTypeRequest request) {
+        if (request.code() != null) {
+            String code = request.code().trim();
+            if (code.isEmpty()) {
+                type.setCode(null);
+            } else {
+                if (!code.matches("[A-Z][A-Z0-9_]{0,49}")) {
+                    throw new IllegalArgumentException("Code must be uppercase letters, digits or _ (max 50) and start with a letter");
+                }
+                boolean taken = existingId == null ? documentTypeRepository.existsByCode(code)
+                        : documentTypeRepository.existsByCodeAndDocumentTypeIdNot(code, existingId);
+                if (taken) throw new ConflictException("Another document type already uses code " + code);
+                type.setCode(code);
+            }
+        }
+        if (request.captureConfig() != null) {
+            type.setCaptureConfigJson(com.jobhub.entity.provider.DocumentParts.write(
+                    com.jobhub.dto.provider.DocumentCaptureConfig.normalize(request.captureConfig())));
+        }
     }
 
     private void configureDateModes(DocumentType type, CreateDocumentTypeRequest request) {
@@ -298,8 +324,8 @@ public class ProviderDocumentService {
     private void configureParts(DocumentType type, CreateDocumentTypeRequest request) {
         // Omitted on a legacy PUT: preserve the configured parts. [] explicitly restores single-file mode.
         if (request.parts() == null) return;
-        documentParts.validateDefinitions(request.parts());
-        type.setPartsJson(com.jobhub.entity.provider.DocumentParts.write(request.parts()));
+        type.setPartsJson(com.jobhub.entity.provider.DocumentParts.write(
+                documentParts.validateDefinitions(request.parts())));
     }
 
     private void validateDate(String label, String mode, java.time.LocalDate value) {

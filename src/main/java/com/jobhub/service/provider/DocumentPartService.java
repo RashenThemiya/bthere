@@ -13,8 +13,10 @@ public class DocumentPartService {
     private static final Set<String> MIME_TYPES=Set.of("image/jpeg","image/png","image/webp","application/pdf");
     private final S3PrivateDocumentService storage;
 
-    public void validateDefinitions(List<DocumentPartDefinition> parts) {
+    /** Returns the parts to store, with each optional captureConfig validated and defaulted. */
+    public List<DocumentPartDefinition> validateDefinitions(List<DocumentPartDefinition> parts) {
         var codes=new HashSet<String>();
+        var result=new ArrayList<DocumentPartDefinition>();
         for(var part:parts) {
             if(part==null || part.code()==null || !part.code().matches("[A-Z][A-Z0-9_]{0,49}")
                     || !codes.add(part.code()) || part.label()==null || part.label().isBlank()
@@ -23,7 +25,9 @@ public class DocumentPartService {
                     || part.allowedFileTypes()==null || part.allowedFileTypes().isEmpty()
                     || part.allowedFileTypes().stream().anyMatch(t->t==null || !MIME_TYPES.contains(t)))
                 throw new IllegalArgumentException("Invalid document part definition or duplicate code");
+            result.add(part.withCaptureConfig(DocumentCaptureConfig.normalize(part.captureConfig())));
         }
+        return List.copyOf(result);
     }
 
     /** Complete replacement: no pending partial bundle can satisfy provider approval. */

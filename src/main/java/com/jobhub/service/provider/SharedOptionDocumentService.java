@@ -26,9 +26,7 @@ public class SharedOptionDocumentService {
                 .filter(r -> optionId.equals(r.getOptionId())).map(r -> {
                     var type = documentTypes.findById(r.getDocumentTypeId()).orElseThrow(() ->
                             new ResourceNotFoundException("Document type not found"));
-                    return new ServiceDocumentRequirementResponse(type.getDocumentTypeId(), type.getName(),
-                            type.getDescription(), type.isHasExpiry(), optionId, r.isMandatory(), r.isRequiresApproval(),
-                            type.effectiveIssuedDateMode(), type.effectiveExpiryDateMode(), type.effectiveParts());
+                    return ServiceDocumentRequirementResponse.of(type, optionId, r.isMandatory(), r.isRequiresApproval());
                 }).toList();
     }
 

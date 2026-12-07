@@ -16,10 +16,22 @@ public record CreateDocumentTypeRequest(
         String issuedDateMode,
         @jakarta.validation.constraints.Pattern(regexp = "HIDDEN|OPTIONAL|REQUIRED")
         String expiryDateMode,
-        java.util.List<@jakarta.validation.Valid DocumentPartDefinition> parts
+        java.util.List<@jakarta.validation.Valid DocumentPartDefinition> parts,
+        /* Stable identifier. On PUT: omitted/null keeps the current code, "" removes it. */
+        @jakarta.validation.constraints.Pattern(regexp = "|[A-Z][A-Z0-9_]{0,49}",
+                message = "Code must be uppercase letters, digits or _ (max 50) and start with a letter")
+        String code,
+        /* Presentation only. On PUT: omitted/null keeps the current value; {"guideType":"FREE"} resets it. */
+        DocumentCaptureConfig captureConfig
 ) {
     public CreateDocumentTypeRequest(String name, String description, boolean hasExpiry,
                                      String issuedDateMode, String expiryDateMode) {
         this(name, description, hasExpiry, issuedDateMode, expiryDateMode, null);
+    }
+
+    public CreateDocumentTypeRequest(String name, String description, boolean hasExpiry,
+                                     String issuedDateMode, String expiryDateMode,
+                                     java.util.List<DocumentPartDefinition> parts) {
+        this(name, description, hasExpiry, issuedDateMode, expiryDateMode, parts, null, null);
     }
 }

@@ -28,7 +28,9 @@ public record ServiceSetupResponse(
             String documentTypeName,
             Long optionId,
             boolean required,
-            boolean requiresApproval
+            boolean requiresApproval,
+            String documentTypeCode,
+            DocumentCaptureConfig captureConfig
     ) {
     }
 

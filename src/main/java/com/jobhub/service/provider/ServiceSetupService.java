@@ -115,7 +115,9 @@ public class ServiceSetupService {
                             documentType == null ? null : documentType.getName(),
                             item.getOptionId(),
                             item.isMandatory(),
-                            item.isRequiresApproval()
+                            item.isRequiresApproval(),
+                            documentType == null ? null : documentType.getCode(),
+                            documentType == null ? null : documentType.effectiveCaptureConfig()
                     );
                 }).toList(),
                 skillRepository.findAllByServiceProviderTypeIdOrderByNameAsc(serviceTypeId)

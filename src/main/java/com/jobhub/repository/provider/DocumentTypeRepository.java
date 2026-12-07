@@ -11,6 +11,10 @@ public interface DocumentTypeRepository extends JpaRepository<DocumentType, Long
 
     boolean existsByNameIgnoreCaseAndDocumentTypeIdNot(String name, Long documentTypeId);
 
+    boolean existsByCode(String code);
+
+    boolean existsByCodeAndDocumentTypeIdNot(String code, Long documentTypeId);
+
     List<DocumentType> findAllByStatusOrderByNameAsc(String status);
 
     List<DocumentType> findAllByOrderByNameAsc();

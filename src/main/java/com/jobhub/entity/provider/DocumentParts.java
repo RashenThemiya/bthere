@@ -7,10 +7,17 @@ import java.util.List;
 
 /** Stored JSON is private configuration/evidence, never a public asset URL. */
 public final class DocumentParts {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    // Lenient so stored JSON written by a newer build (extra fields) still reads after a rollback.
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private DocumentParts() {}
     public static List<DocumentPartDefinition> definitions(String value) {
         return read(value, new TypeReference<List<DocumentPartDefinition>>() {});
+    }
+    public static DocumentCaptureConfig captureConfig(String value) {
+        if(value==null || value.isBlank()) return null;
+        try { return JSON.readValue(value, DocumentCaptureConfig.class); }
+        catch(Exception e) { throw new IllegalStateException("Stored capture configuration is invalid",e); }
     }
     public static List<DocumentPartFiles> files(String value) {
         return read(value, new TypeReference<List<DocumentPartFiles>>() {});

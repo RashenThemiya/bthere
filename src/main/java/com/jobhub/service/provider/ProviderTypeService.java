@@ -289,16 +289,8 @@ public class ProviderTypeService {
                 .filter(requirement -> types.containsKey(requirement.getDocumentTypeId()))
                 .map(requirement -> {
                     DocumentType type = types.get(requirement.getDocumentTypeId());
-                    return new ServiceDocumentRequirementResponse(
-                            type.getDocumentTypeId(),
-                            type.getName(),
-                            type.getDescription(),
-                            type.isHasExpiry(),
-                            requirement.getOptionId(),
-                            requirement.isMandatory(),
-                            requirement.isRequiresApproval(),
-                            type.effectiveIssuedDateMode(), type.effectiveExpiryDateMode(), type.effectiveParts()
-                    );
+                    return ServiceDocumentRequirementResponse.of(type, requirement.getOptionId(),
+                            requirement.isMandatory(), requirement.isRequiresApproval());
                 })
                 .toList();
     }

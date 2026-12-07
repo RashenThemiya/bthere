@@ -1,6 +1,6 @@
 # Configurable provider document parts
 
-Implemented locally; not deployed or applied to production. Admins can configure
+Parts are live on dev and staging (no type uses them yet). Admins can configure
 any number of named parts per document type. Each part permits 1–100 files, each
 up to 100 MB, with a configured subset of PDF/JPEG/PNG/WebP MIME types. A required
 part needs at least one file; an optional part can be omitted. Repeated part codes
@@ -104,6 +104,50 @@ next submission, not retroactively. Existing legacy uploads return empty parts a
 partDefinitions; render their documentKey. Existing legacy types with no parts still
 accept the original single documentKey body. Multipart types reject that legacy
 body rather than silently accepting one image in place of required sides.
+
+## Capture configuration (code and captureConfig)
+
+Optional, presentation-only metadata for the provider app's camera and crop guide. Nothing in
+eligibility, required/optional rules, submission validation, review or approval reads it.
+
+| Field | Where | Rules |
+|---|---|---|
+| `code` | document type (`documentTypeCode` on requirement rows) | `null` or unique `[A-Z][A-Z0-9_]{0,49}`; the same on every server, unlike `id` |
+| `captureConfig` | document type, requirement rows, `/setup` documents | `null` means free crop |
+| `parts[i].captureConfig` | part definition | optional override for one part; left out when not set |
+| `guideType` | inside captureConfig | `ID_CARD`, `DOCUMENT`, `FULL_PAGE`, `PORTRAIT`, `FREE`; clients treat unknown values as `FREE` |
+| `preferredOrientation` | inside captureConfig | `LANDSCAPE`, `PORTRAIT`, `ANY` (default `ANY`) |
+| `suggestedAspectRatio` | inside captureConfig | width / height, 0.2–5, or `null`; advisory, never validated |
+| `allowFreeCrop` | inside captureConfig | default `true` |
+
+Client resolution: `part.captureConfig ?? type.captureConfig ?? FREE`.
+
+SUPER_ADMIN sets them on POST/PUT `/api/v1/admin/document-types`:
+
+```json
+{"name":"NIC - Front","code":"NIC_FRONT",
+ "captureConfig":{"guideType":"ID_CARD","preferredOrientation":"LANDSCAPE","suggestedAspectRatio":1.586,"allowFreeCrop":true}}
+```
+
+On PUT, an omitted or `null` `code`/`captureConfig` keeps the stored value, so older admin clients do
+not erase it. `"code":""` removes the code; `{"guideType":"FREE"}` resets the guide. Invalid values
+return 400; a code already used by another type returns 409. Returned by GET `/api/v1/document-types`,
+GET `/api/v1/admin/document-types`, GET `/api/v1/provider-types/{id}/document-requirements`, the admin
+shared-option document requirements and GET `/api/v1/provider-types/{id}/setup` (`documents[]`).
+Schema: Flyway `V006__document_type_capture_config.sql` (two nullable columns and a unique index).
+
+## Upload size limits
+
+`POST /api/v1/uploads/documents` is limited by `spring.servlet.multipart.max-file-size` and
+`max-request-size` (`UPLOAD_MAX_FILE_SIZE` / `UPLOAD_MAX_REQUEST_SIZE`, default `10MB`). Spring reads
+`10MB` as 10 × 1,048,576 = **10,485,760 bytes**, and the request limit covers the whole multipart body,
+so the largest file that fits is about 10,485,760 minus roughly 200 bytes of multipart framing.
+Clients should cap files at 10,000,000 bytes. Over the limit: HTTP 413,
+`{"title":"Uploaded file is too large","detail":"File must not exceed 10 MB","code":"FILE_TOO_LARGE"}`.
+The service's own constant `MAX_DOCUMENT_BYTES` (104,857,600 bytes, 400 "Document must not exceed
+100 MB") only applies where the multipart limit is raised above it. Part limits use
+`maximumFileSizeMb × 1,048,576` bytes, checked on submission against the stored object (400
+"Invalid file type or size for part CODE").
 
 ## Errors
 

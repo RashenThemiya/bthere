@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 @Entity
-@Table(name = "document_type")
+@Table(name = "document_type", uniqueConstraints = @UniqueConstraint(name = "uk_document_type_code", columnNames = "code"))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -28,9 +28,19 @@ public class DocumentType extends AuditedEntity {
     private String expiryDateMode;
     @Column(columnDefinition = "LONGTEXT")
     private String partsJson;
+    /** Stable identifier, the same on every server (IDs are not). Null for types not yet given one. */
+    @Column(length = 50)
+    private String code;
+    /** Presentation-only camera/crop guidance (DocumentCaptureConfig JSON); never used for eligibility. */
+    @Column(columnDefinition = "TEXT")
+    private String captureConfigJson;
 
     public java.util.List<com.jobhub.dto.provider.DocumentPartDefinition> effectiveParts() {
         return DocumentParts.definitions(partsJson);
+    }
+
+    public com.jobhub.dto.provider.DocumentCaptureConfig effectiveCaptureConfig() {
+        return DocumentParts.captureConfig(captureConfigJson);
     }
 
     public String effectiveIssuedDateMode() {
