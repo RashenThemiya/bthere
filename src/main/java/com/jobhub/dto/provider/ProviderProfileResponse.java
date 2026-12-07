@@ -20,6 +20,8 @@ public record ProviderProfileResponse(
         BigDecimal averageRating,
         Integer totalRatings,
         Long marketId,
-        boolean profileCompleted
+        boolean profileCompleted,
+        /** Completed bookings as primary provider or team member, all services/markets/time; extensions not counted separately. 0 is a real zero. */
+        long completedBookings
 ) {
 }

@@ -34,6 +34,7 @@ class ProviderProfileServiceTest {
     private MarketRepository marketRepository;
     @Mock private ProviderServiceApprovalService approvalService;
     @Mock private com.jobhub.repository.account.AccountDeletionRequestRepository deletionRequests;
+    @Mock private com.jobhub.repository.job.JobRepository jobRepository;
 
     @org.mockito.Spy com.jobhub.service.upload.ProfilePhotoUrls photoUrls =
             new com.jobhub.service.upload.ProfilePhotoUrls("jobhube", "eu-north-1", "https://jobhube.s3.eu-north-1.amazonaws.com", "https://api.test");
@@ -74,6 +75,19 @@ class ProviderProfileServiceTest {
         assertThat(response.verificationStatus()).isEqualTo("NOT_SUBMITTED");
         assertThat(response.averageRating()).isZero();
         assertThat(response.profileCompleted()).isTrue();
+        assertThat(response.completedBookings()).isZero();
         org.mockito.Mockito.verify(approvalService).refreshProviderApprovals(14L);
+    }
+
+    @Test
+    void profileCarriesCompletedBookingCount() {
+        ServiceProvider provider = new ServiceProvider();
+        provider.setServiceProviderId(14L);
+        provider.setUserId(8L);
+        when(serviceProviderRepository.findByUserId(8L)).thenReturn(Optional.of(provider));
+        when(providerMarketRepository.findByServiceProviderIdAndStatus(14L, "ACTIVE")).thenReturn(Optional.empty());
+        when(jobRepository.countCompletedForProvider(14L, ProviderProfileService.INACTIVE_ASSIGNMENTS)).thenReturn(37L);
+
+        assertThat(providerProfileService.get(8L).completedBookings()).isEqualTo(37L);
     }
 }

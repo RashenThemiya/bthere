@@ -31,6 +31,7 @@ class ProviderAvailabilityStatusTest {
     @Mock private MarketRepository marketRepository;
     @Mock private ProviderServiceApprovalService approvalService;
     @Mock private com.jobhub.repository.account.AccountDeletionRequestRepository deletionRequests;
+    @Mock private com.jobhub.repository.job.JobRepository jobRepository;
     @org.mockito.Spy com.jobhub.service.upload.ProfilePhotoUrls photoUrls =
             new com.jobhub.service.upload.ProfilePhotoUrls("jobhube", "eu-north-1", "https://jobhube.s3.eu-north-1.amazonaws.com", "https://api.test");
     @InjectMocks private ProviderProfileService service;

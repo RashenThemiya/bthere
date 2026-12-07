@@ -95,9 +95,21 @@ Both endpoints require a bearer token with the `SERVICE_PROVIDER` role.
   "averageRating": 0.00,
   "totalRatings": 0,
   "marketId": 1,
-  "profileCompleted": true
+  "profileCompleted": true,
+  "completedBookings": 37
 }
 ```
+
+`completedBookings` (integer, always present; `0` is a real zero) powers the Profile Overview
+"Completed bookings" KPI. It counts distinct bookings with status `COMPLETED` where the provider is
+the assigned (primary) provider or an active team member (team assignments `CANCELLED`, `REMOVED`
+or `DECLINED` do not count), across every service, market and date. A booking is `COMPLETED` only
+after the customer confirms completion; cancelled, expired, no-show (approved or rejected, both end
+`CANCELLED`), `NO_SHOW_REVIEW`, `AWAITING_COMPLETION_CONFIRMATION` and active bookings are not
+counted. An extension is part of the booking it extends and is not counted on its own. The value is
+computed on each request, so it includes a booking as soon as the customer confirms it. PUT returns
+the same field. Treat the field as unavailable only when it is absent (older server) or the call
+fails.
 
 ### Create or replace profile
 

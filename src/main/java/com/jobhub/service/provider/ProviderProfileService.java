@@ -25,6 +25,10 @@ public class ProviderProfileService {
     private final MarketRepository marketRepository;
     private final ProviderServiceApprovalService approvalService;
     private final com.jobhub.repository.account.AccountDeletionRequestRepository deletionRequests;
+    private final com.jobhub.repository.job.JobRepository jobRepository;
+
+    /** Team assignments in these states do not make the booking the provider's (same rule as the bookings list). */
+    static final java.util.Set<String> INACTIVE_ASSIGNMENTS = java.util.Set.of("CANCELLED", "REMOVED", "DECLINED");
 
     @Transactional(readOnly = true)
     public ProviderProfileResponse get(Long userId) {
@@ -137,7 +141,9 @@ public class ProviderProfileService {
                 provider.getAverageRating(),
                 provider.getTotalRatings(),
                 marketId,
-                marketId != null
+                marketId != null,
+                provider.getServiceProviderId() == null ? 0
+                        : jobRepository.countCompletedForProvider(provider.getServiceProviderId(), INACTIVE_ASSIGNMENTS)
         );
     }
 

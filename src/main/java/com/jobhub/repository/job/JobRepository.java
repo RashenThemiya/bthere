@@ -121,6 +121,24 @@ public interface JobRepository extends JpaRepository<Job, Long>, org.springframe
     boolean providerCanView(@Param("jobId") Long jobId, @Param("providerId") Long providerId,
                             @Param("inactiveAssignments") Collection<String> inactiveAssignments);
 
+    /**
+     * Provider profile "Completed bookings": distinct COMPLETED jobs where the provider is the assigned (primary)
+     * provider or an active team member, across every service, market and date. An extension (a booking request
+     * with extendsJobId) is part of the booking it extends, so its job is not counted on its own.
+     */
+    @Query("""
+            select count(j) from Job j
+            where j.jobStatus = 'COMPLETED'
+              and (j.assignedServiceProviderId = :providerId
+                   or exists (select a.jobProviderAssignmentId from JobProviderAssignment a
+                              where a.jobId = j.jobId and a.serviceProviderId = :providerId
+                                and (a.status is null or a.status not in :inactiveAssignments)))
+              and not exists (select r.requestId from BookingRequest r
+                              where r.jobId = j.jobId and r.extendsJobId is not null)
+            """)
+    long countCompletedForProvider(@Param("providerId") Long providerId,
+                                   @Param("inactiveAssignments") Collection<String> inactiveAssignments);
+
     long countBySchedulingModel(String schedulingModel);
     long countByFulfillmentModel(String fulfillmentModel);
 
