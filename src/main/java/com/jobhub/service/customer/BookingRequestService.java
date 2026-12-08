@@ -70,6 +70,8 @@ public class BookingRequestService {
     private com.jobhub.service.engagement.NotificationService notifications;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private GenieBookingCheckout genie;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.finance.GenieCardService genieCards;
 
     private boolean genieSelected() {return genie!=null && genie.selected();}
 
@@ -563,16 +565,58 @@ public class BookingRequestService {
         }
         if(!"AWAITING_CUSTOMER_CONFIRMATION".equals(r.getStatus()) || !Instant.now().isBefore(r.getConfirmationExpiresAt()))
             throw new ConflictException("Customer confirmation expired or provider has not accepted");
-        var job=jobs.lockPaymentJob(r.getJobId()).orElseThrow();
-        var zone=ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
-        if(!job.getStartDatetime().atZone(zone).toInstant().isAfter(Instant.now())) throw new ConflictException("Booking start time has passed");
+        var job=payableJob(r);
         r.setPaymentOrderId("BR-"+UUID.randomUUID()); r.setCheckoutMethod(contact.cardMethod());
         boolean useGenie=genieSelected();
-        var session=useGenie?genie.checkout(r,job):checkout.checkout(r,job,contact);
+        String saveTo=useGenie && genieCards!=null && Boolean.TRUE.equals(contact.saveCard())?genieCards.customerFor(userId):null;
+        var session=useGenie?genie.checkout(r,job,saveTo,saveTo!=null):checkout.checkout(r,job,contact);
         job.setPaymentStatus("PENDING");
         r.setPaymentFundingMode(useGenie?genie.fundingMode():checkout.fundingMode());
         r.setCheckoutJson(write(session)); r.setStatus("PAYMENT_PENDING"); r.setPaymentStatus("PENDING"); r.setPaymentStartedAt(Instant.now());
         return session;
+    }
+    private Job payableJob(BookingRequest r) {
+        if(!"AWAITING_CUSTOMER_CONFIRMATION".equals(r.getStatus()) || !Instant.now().isBefore(r.getConfirmationExpiresAt()))
+            throw new ConflictException("Customer confirmation expired or provider has not accepted");
+        var job=jobs.lockPaymentJob(r.getJobId()).orElseThrow();
+        var zone=ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
+        if(!job.getStartDatetime().atZone(zone).toInstant().isAfter(Instant.now())) throw new ConflictException("Booking start time has passed");
+        return job;
+    }
+    /**
+     * Pays with a card saved at Genie: no card form. The returned launchMode is NONE when Genie charged (or tried to
+     * charge) the card directly, or REDIRECT when the bank wants the customer on the Genie page (for example OTP).
+     * The order is kept even if the charge call fails, so a charge that did go through is never lost.
+     */
+    @Transactional
+    public Checkout confirmSavedCard(Long userId,Long id,String cardId,String payerIp) {
+        if(!genieSelected() || genieCards==null) throw new PaymentUnavailableException("Saved cards need the Genie card gateway");
+        var r=owned(userId,id);
+        if(!"CARD".equals(requestMethod(r)))throw new ConflictException("Use confirm-wallet for a WALLET request");
+        if("PAYMENT_PENDING".equals(r.getStatus())) return read(r.getCheckoutJson(),Checkout.class);
+        if(r.getConfirmationExpiresAt()==null) throw new ConflictException("Customer confirmation expired or provider has not accepted");
+        var job=payableJob(r);
+        String customer=genieCards.ownerOf(userId,cardId);
+        r.setPaymentOrderId("BR-"+UUID.randomUUID()); r.setCheckoutMethod("SAVED_CARD");
+        var charge=genie.chargeSavedCard(r,job,customer,cardId,payerIp);
+        job.setPaymentStatus("PENDING"); r.setPaymentFundingMode(genie.fundingMode());
+        r.setStatus("PAYMENT_PENDING"); r.setPaymentStatus("PENDING"); r.setPaymentStartedAt(Instant.now());
+        var tx=charge.charged();
+        String code=tx==null?null:GenieBookingCheckout.statusCode(tx.state());
+        var transaction=Map.of("transactionId",charge.transactionId());
+        var session="0".equals(code) && tx.url()!=null
+                ?new Checkout(tx.url(),transaction,"PAYMENT_PENDING",GenieBookingCheckout.PROVIDER,Checkout.REDIRECT,genie.returnUrl())
+                :new Checkout(null,transaction,"PAYMENT_PENDING",GenieBookingCheckout.PROVIDER,Checkout.NONE,null);
+        r.setCheckoutJson(write(session));
+        if(code!=null && !"0".equals(code)) {
+            try { genieNotification(charge.transactionId()); }
+            catch(RuntimeException e) {
+                // Keep the order: the webhook, a refresh or reconciliation settles it. Rolling back could lose a charge.
+                org.slf4j.LoggerFactory.getLogger(BookingRequestService.class)
+                        .warn("Saved-card outcome for request {} not applied yet: {}",r.getRequestId(),e.getMessage());
+            }
+        }
+        return new Checkout(session.actionUrl(),session.fields(),r.getStatus(),session.provider(),session.launchMode(),session.returnUrl());
     }
     /** Explicit synthetic success only; never calls a merchant or debits a wallet. */
     @Transactional

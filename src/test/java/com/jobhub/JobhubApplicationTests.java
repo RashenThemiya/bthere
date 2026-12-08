@@ -63,6 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class JobhubApplicationTests {
     @MockitoBean private com.jobhub.repository.provider.ProviderOptionAvailabilityRepository providerOptionAvailabilityRepository;
     @MockitoBean private com.jobhub.repository.finance.BankRepository banks;
+    @MockitoBean private com.jobhub.repository.finance.GenieCustomerRepository genieCustomers;
     @MockitoBean private com.jobhub.repository.finance.BankBranchRepository bankBranches;
     @MockitoBean private com.jobhub.repository.finance.BankAccountDetailRepository bankAccountDetails;
     @MockitoBean private com.jobhub.repository.engagement.NotificationRepository notifications;

@@ -39,6 +39,31 @@ Calling `/confirm` again while the payment is pending returns the same `actionUr
 failure creates a new Genie transaction. An unpaid Genie link expires after 15 minutes, matching the move to
 PAYMENT_RECONCILIATION.
 
+## Saved cards
+
+Customers can keep cards so they don't type them every time. Card numbers are still typed only on Genie's page;
+Genie stores the card and we only ever see the brand, last four digits and expiry. Paths begin
+`/api/v1/customers/me` (CUSTOMER role). While Genie is not the selected gateway, the list is empty.
+
+| Call | Result |
+| --- | --- |
+| `GET /saved-cards` | `[{"cardId":"6b17...","brand":"VISA","last4":"1019","expiryMonth":"01","expiryYear":"2039"}]` |
+| `POST /saved-cards` (no body) | Checkout with `launchMode` REDIRECT: open `actionUrl`, the customer enters a card, close at `returnUrl`, then reload the list. Nothing is charged. |
+| `DELETE /saved-cards/{cardId}` | 204; the card is removed at Genie |
+| `POST /booking-requests/{id}/confirm` with `"saveCard": true` | Normal Genie page; the card is saved after a successful payment |
+| `POST /booking-requests/{id}/confirm-saved-card` `{"cardId":"6b17..."}` | Pays with a saved card (see below) |
+
+`confirm-saved-card` returns a Checkout:
+
+- `launchMode` **NONE**: Genie charged the card directly. `status` is already `CONFIRMED` when it succeeded. Otherwise
+  call `payment/refresh` (step 5 above) to read the outcome.
+- `launchMode` **REDIRECT**: the bank wants the customer on the Genie page (for example an OTP). Open `actionUrl`
+  exactly as for a normal Genie payment, then call `payment/refresh`.
+
+A card that is not the customer's own returns 404. Calling it again while the payment is pending returns the same
+Checkout and never charges twice. If the charge call itself fails, the order stays PAYMENT_PENDING and the real
+outcome arrives through the webhook, a refresh, or the normal 15-minute reconciliation.
+
 ## How the server decides a booking is paid
 
 - Genie calls `POST /api/v1/payments/genie/webhook` (public) whenever a transaction changes.
@@ -73,4 +98,8 @@ shows `configured` (settings complete) and `testMode` (sandbox).
   `enable_genie_payments=true` (and `genie_sandbox=false` only with a live key).
 - Never put the API key in the app, in git or in chat.
 
-Not covered yet: wallet top-ups by card, saved cards (Genie tokenization) and refunds back to the card.
+Saved cards need the `genie_customer` table (Flyway `V007__genie_customer.sql`): one row per user and mode linking
+them to their Genie customer. Dev and staging share the Genie sandbox, so their customers are tagged with the server
+name in Genie's dashboard (externalId `<host>-U<userId>`).
+
+Not covered yet: wallet top-ups by card and refunds back to the card.

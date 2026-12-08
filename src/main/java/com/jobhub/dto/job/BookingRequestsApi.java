@@ -90,14 +90,23 @@ public final class BookingRequestsApi {
                           @NotBlank @Size(max=30) String phone,
                           @NotBlank @Size(max=255) String address,
                           @NotBlank @Size(max=100) String city,
-                          @NotBlank @Size(max=100) String country) {}
+                          @NotBlank @Size(max=100) String country,
+                          Boolean saveCard) {
+        /** saveCard (Genie only, optional): keep the card on the customer's Genie profile after a successful payment. */
+        public Confirm(String cardMethod,String firstName,String lastName,String email,String phone,String address,String city,String country) {
+            this(cardMethod,firstName,lastName,email,phone,address,city,country,null);
+        }
+    }
+    /** Pay with a card saved at Genie; cardId comes from GET /customers/me/saved-cards. */
+    public record SavedCardPayment(@NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,64}") String cardId) {}
     /**
      * launchMode POST_FORM (PayHere): POST fields to actionUrl. REDIRECT (Genie): open actionUrl; the payment page
      * returns to returnUrl when done. Either way the booking is paid only when the server says so.
      */
     public record Checkout(String actionUrl, Map<String,String> fields, String status,
                            String provider, String launchMode, String returnUrl) {
-        public static final String POST_FORM="POST_FORM", REDIRECT="REDIRECT";
+        /** NONE: nothing to open (a saved card was charged); call payment/refresh for the outcome. */
+        public static final String POST_FORM="POST_FORM", REDIRECT="REDIRECT", NONE="NONE";
         public Checkout(String actionUrl, Map<String,String> fields, String status) {
             this(actionUrl,fields,status,"PAYHERE",POST_FORM,null);
         }

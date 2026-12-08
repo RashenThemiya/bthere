@@ -806,7 +806,7 @@ class BookingRequestServiceTest {
     void payingWithGenie(){
         accepted();useGenie();
         when(genie.selected()).thenReturn(true);when(genie.fundingMode()).thenReturn("GENIE_SANDBOX");
-        when(genie.checkout(any(),any())).thenReturn(new Checkout("https://transaction.uat.geniebiz.lk/tx-1",Map.of("transactionId","tx-1"),
+        when(genie.checkout(any(),any(),any(),anyBoolean())).thenReturn(new Checkout("https://transaction.uat.geniebiz.lk/tx-1",Map.of("transactionId","tx-1"),
                 "PAYMENT_PENDING","GENIE",Checkout.REDIRECT,"https://api.example.test/api/v1/payments/genie/return"));
         service.confirm(5L,1L,contact());
     }
@@ -853,5 +853,64 @@ class BookingRequestServiceTest {
         genieSays("tx-1","CONFIRMED",100000,request.getPaymentOrderId());
         assertThat(service.refreshPayment(5L,1L).status()).isEqualTo("CONFIRMED");
         service.refreshPayment(5L,1L);verify(genie,times(1)).fetch("tx-1");
+    }
+
+    // --- Genie saved cards ---
+    com.jobhub.service.finance.GenieCardService genieCards;
+    void savedCardsReady(){
+        accepted();useGenie();genieCards=mock(com.jobhub.service.finance.GenieCardService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"genieCards",genieCards);
+        when(genie.selected()).thenReturn(true);lenient().when(genie.fundingMode()).thenReturn("GENIE_SANDBOX");
+        lenient().when(genieCards.ownerOf(5L,"card-1")).thenReturn("cust-1");
+    }
+    void charged(String state,String url){
+        when(genie.chargeSavedCard(any(),any(),eq("cust-1"),eq("card-1"),any())).thenAnswer(i -> new com.jobhub.payments.GenieBookingCheckout.SavedCardCharge("tx-5",
+                state==null?null:new com.jobhub.payments.GenieBookingCheckout.Transaction("tx-5",state,100000L,"LKR",request.getPaymentOrderId(),url,"card_payments","VISA")));
+    }
+    @Test void savedCardChargedDirectlyConfirmsBookingWithoutAPage(){
+        savedCardsReady();charged("CONFIRMED","https://transaction.uat.geniebiz.lk/tx-5");
+        genieSaysLater("tx-5","CONFIRMED");
+        var c=service.confirmSavedCard(5L,1L,"card-1","203.0.113.7");
+        assertThat(c.launchMode()).isEqualTo(Checkout.NONE);assertThat(c.status()).isEqualTo("CONFIRMED");
+        assertThat(request.getStatus()).isEqualTo("CONFIRMED");assertThat(request.getPaymentFundingMode()).isEqualTo("GENIE_SANDBOX");
+        verify(genie).chargeSavedCard(any(),any(),eq("cust-1"),eq("card-1"),eq("203.0.113.7"));
+    }
+    @Test void savedCardNeedingBankStepReturnsGeniePage(){
+        savedCardsReady();charged("QR_CODE_GENERATED","https://transaction.uat.geniebiz.lk/tx-5?t=x");
+        when(genie.returnUrl()).thenReturn("https://api.example.test/api/v1/payments/genie/return");
+        var c=service.confirmSavedCard(5L,1L,"card-1",null);
+        assertThat(c.launchMode()).isEqualTo(Checkout.REDIRECT);assertThat(c.actionUrl()).endsWith("tx-5?t=x");
+        assertThat(c.fields()).containsEntry("transactionId","tx-5");assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");
+        assertThat(service.confirmSavedCard(5L,1L,"card-1",null).launchMode()).isEqualTo(Checkout.REDIRECT);
+        verify(genie,times(1)).chargeSavedCard(any(),any(),any(),any(),any());
+    }
+    @Test void failedChargeCallKeepsOrderOpenForLaterOutcome(){
+        savedCardsReady();charged(null,null);
+        var c=service.confirmSavedCard(5L,1L,"card-1",null);
+        assertThat(c.launchMode()).isEqualTo(Checkout.NONE);assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");
+        assertThat(request.getPaymentOrderId()).startsWith("BR-");
+    }
+    @Test void declinedSavedCardReopensConfirmation(){
+        savedCardsReady();charged("FAILED",null);genieSaysLater("tx-5","FAILED");
+        var c=service.confirmSavedCard(5L,1L,"card-1",null);
+        assertThat(request.getPaymentStatus()).isEqualTo("FAILED");assertThat(c.status()).isNotEqualTo("CONFIRMED");
+    }
+    @Test void anotherUsersCardOrNoGenieIsRefused(){
+        savedCardsReady();when(genieCards.ownerOf(5L,"card-x")).thenThrow(new ResourceNotFoundException("Saved card not found"));
+        assertThatThrownBy(() -> service.confirmSavedCard(5L,1L,"card-x",null)).isInstanceOf(ResourceNotFoundException.class);
+        verify(genie,never()).chargeSavedCard(any(),any(),any(),any(),any());
+        when(genie.selected()).thenReturn(false);
+        assertThatThrownBy(() -> service.confirmSavedCard(5L,1L,"card-1",null)).isInstanceOf(PaymentUnavailableException.class);
+    }
+    @Test void saveCardOptionTokenizesOnGenieCheckout(){
+        savedCardsReady();when(genieCards.customerFor(5L)).thenReturn("cust-1");
+        when(genie.checkout(any(),any(),eq("cust-1"),eq(true))).thenReturn(new Checkout("https://g/tx",Map.of("transactionId","tx-6"),
+                "PAYMENT_PENDING","GENIE",Checkout.REDIRECT,"https://r"));
+        var c=contact();
+        service.confirm(5L,1L,new Confirm(c.cardMethod(),c.firstName(),c.lastName(),c.email(),c.phone(),c.address(),c.city(),c.country(),true));
+        verify(genie).checkout(any(),any(),eq("cust-1"),eq(true));
+    }
+    void genieSaysLater(String id,String state){
+        lenient().when(genie.fetch(id)).thenAnswer(i -> new com.jobhub.payments.GenieBookingCheckout.Transaction(id,state,100000L,"LKR",request.getPaymentOrderId(),null,"card_payments","VISA"));
     }
 }

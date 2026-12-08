@@ -46,6 +46,18 @@ public class CustomerBookingRequestController {
     public Checkout confirm(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id,@Valid @RequestBody Confirm input) {
         return service.confirm(user.id(),id,input);
     }
+    /** Pay with a saved Genie card. launchMode NONE: call payment/refresh; REDIRECT: open actionUrl (bank OTP). */
+    @PostMapping("/booking-requests/{id}/confirm-saved-card")
+    public Checkout confirmSavedCard(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id,
+                                     @Valid @RequestBody SavedCardPayment input,jakarta.servlet.http.HttpServletRequest http) {
+        return service.confirmSavedCard(user.id(),id,input.cardId(),payerIp(http));
+    }
+    /** Genie wants the payer's IPv4 address for fraud checks; behind the load balancer it is the first forwarded hop. */
+    static String payerIp(jakarta.servlet.http.HttpServletRequest http) {
+        String forwarded=http.getHeader("X-Forwarded-For");
+        String ip=(forwarded==null||forwarded.isBlank()?http.getRemoteAddr():forwarded.split(",")[0]).trim();
+        return ip.matches("[0-9]{1,3}([.][0-9]{1,3}){3}")?ip:null;
+    }
     /** After the Genie payment page closes: reads the outcome from Genie now and returns the updated request. */
     @PostMapping("/booking-requests/{id}/payment/refresh")
     public View refreshPayment(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id) {

@@ -138,4 +138,65 @@ class GenieBookingCheckoutTest {
         assertThat(FundingModes.platformFeeAccount("GENIE")).isEqualTo("PLATFORM_FEE");
         assertThatIllegalArgumentException().isThrownBy(() -> FundingModes.clearingAccount("UNFUNDED"));
     }
+
+    @Test void savedCardCallsUseGenieCustomerApis() {
+        var g = genie(true);
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public-customers/")).andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", KEY)).andExpect(jsonPath("$.name").value("Ann Silva"))
+                .andExpect(jsonPath("$.email").value("ann@example.com")).andExpect(jsonPath("$.externalId").value("staging-U5"))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("{\"id\":\"cust-1\",\"_id\":\"cust-1\"}"));
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public-customers/cust-1/tokens")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {"items":[{"id":"tok-1","brand":"VISA","paddedCardNumber":"450875xxxxxx1019","tokenExpiryMonth":"01","tokenExpiryYear":"2039","token":"secret"},
+                                  {"id":"tok-2","brand":"MASTERCARD","paddedCardNumber":"512345xxxxxx0008","deleted":true}],"count":2}""", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public-customers/cust-1/tokens/tok-1")).andExpect(method(HttpMethod.DELETE))
+                .andExpect(header("Authorization", KEY)).andRespond(withNoContent());
+        assertThat(g.createCustomer("Ann Silva", "ann@example.com", "staging-U5")).isEqualTo("cust-1");
+        var cards = g.cards("cust-1");
+        assertThat(cards).hasSize(1); assertThat(cards.get(0).last4()).isEqualTo("1019"); assertThat(cards.get(0).brand()).isEqualTo("VISA");
+        g.removeCard("cust-1", "tok-1");
+        assertThatIllegalArgumentException().isThrownBy(() -> g.removeCard("cust-1", "../x"));
+        server.verify();
+    }
+
+    @Test void addCardPageStoresCardWithoutBooking() {
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public/v2/transactions"))
+                .andExpect(jsonPath("$.addCardToVault").value(true)).andExpect(jsonPath("$.customerId").value("cust-1"))
+                .andExpect(jsonPath("$.amount").value(100)).andExpect(jsonPath("$.localId").value("CARD-1"))
+                .andExpect(jsonPath("$.tokenizationDetails.tokenize").value(true))
+                .andExpect(jsonPath("$.tokenizationDetails.paymentType").value("UNSCHEDULED"))
+                .andExpect(jsonPath("$.tokenizationDetails.customerInitiated").doesNotExist())
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("""
+                        {"id":"tx-9","amount":100,"currency":"LKR","localId":"CARD-1","url":"https://transaction.uat.geniebiz.lk/tx-9"}"""));
+        var c = genie(true).addCard("cust-1", "CARD-1");
+        assertThat(c.launchMode()).isEqualTo(Checkout.REDIRECT); assertThat(c.actionUrl()).endsWith("tx-9");
+        server.verify();
+    }
+
+    @Test void saveCardCheckoutAndSavedCardChargeSendCustomer() {
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public/v2/transactions"))
+                .andExpect(jsonPath("$.customerId").value("cust-1")).andExpect(jsonPath("$.tokenizationDetails.tokenize").value(true))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("""
+                        {"id":"tx-1","amount":125050,"currency":"LKR","localId":"BR-order-1","url":"https://t/tx-1"}"""));
+        genie(true).checkout(request, job, "cust-1", true);
+        server.verify(); server.reset();
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public/v2/transactions"))
+                .andExpect(jsonPath("$.customerId").value("cust-1")).andExpect(jsonPath("$.tokenizationDetails").doesNotExist())
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("""
+                        {"id":"tx-2","amount":125050,"currency":"LKR","localId":"BR-order-1","url":"https://t/tx-2"}"""));
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public-customers/charge")).andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.customerId").value("cust-1")).andExpect(jsonPath("$.transactionId").value("tx-2"))
+                .andExpect(jsonPath("$.tokenId").value("tok-1")).andExpect(jsonPath("$.payerIpAddress").value("203.0.113.7"))
+                .andRespond(withSuccess("""
+                        {"id":"tx-2","state":"CONFIRMED","amount":125050,"currency":"LKR","localId":"BR-order-1"}""", MediaType.APPLICATION_JSON));
+        var charge = genie(true).chargeSavedCard(request, job, "cust-1", "tok-1", "203.0.113.7");
+        assertThat(charge.transactionId()).isEqualTo("tx-2"); assertThat(charge.charged().state()).isEqualTo("CONFIRMED");
+        server.verify(); server.reset();
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public/v2/transactions")).andRespond(withStatus(HttpStatus.CREATED)
+                .contentType(MediaType.APPLICATION_JSON).body("""
+                        {"id":"tx-3","amount":125050,"currency":"LKR","localId":"BR-order-1","url":"https://t/tx-3"}"""));
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public-customers/charge")).andRespond(withServerError());
+        var failed = genie(true).chargeSavedCard(request, job, "cust-1", "tok-1", null);
+        assertThat(failed.transactionId()).isEqualTo("tx-3"); assertThat(failed.charged()).isNull();
+    }
 }

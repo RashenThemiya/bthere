@@ -39,6 +39,8 @@ public class GenieBookingCheckout {
     static final String LIVE_API = "https://api.geniebiz.lk", SANDBOX_API = "https://api.uat.geniebiz.lk";
     /** Matches the booking flow: an unpaid checkout moves to reconciliation after 15 minutes. */
     static final Duration CHECKOUT_LIFETIME = Duration.ofMinutes(15);
+    /** Genie's minimum transaction amount; an add-card page never charges it. */
+    static final long ADD_CARD_CENTS = 100;
 
     private final PaymentGatewaySettingsRepository settings;
     private final boolean enabled, sandbox;
@@ -79,6 +81,8 @@ public class GenieBookingCheckout {
         return enabled && !apiKey.isBlank() && webhookUrl.startsWith("https://") && redirectUrl.startsWith("https://");
     }
     public boolean sandbox() { return sandbox; }
+    /** Where the Genie page sends the browser when it is done. */
+    public String returnUrl() { return redirectUrl; }
     public void requireReady() {
         if (!configured() || !selected())
             throw new PaymentUnavailableException("Genie booking checkout is not configured and selected");
@@ -86,34 +90,123 @@ public class GenieBookingCheckout {
     /** Frozen on the order before checkout; do not infer past funding from today's configuration. */
     public String fundingMode() { return sandbox ? FundingModes.GENIE_SANDBOX : FundingModes.GENIE; }
 
-    public Checkout checkout(BookingRequest request, Job job) {
+    public Checkout checkout(BookingRequest request, Job job) { return checkout(request, job, null, false); }
+
+    /**
+     * Hosted payment page for a booking. With a Genie customer and saveCard, Genie also stores the card on that
+     * customer (card-on-file) once the payment succeeds.
+     */
+    public Checkout checkout(BookingRequest request, Job job, String genieCustomerId, boolean saveCard) {
         requireReady();
-        if (!"LKR".equals(job.getCurrencyCode()) || job.getExpectedAmount() == null || job.getExpectedAmount().signum() <= 0)
-            throw new IllegalArgumentException("A positive LKR card price is required");
-        long cents = job.getExpectedAmount().setScale(2, RoundingMode.UNNECESSARY).movePointRight(2).longValueExact();
-        var body = new CreateTransaction(cents, "LKR", request.getPaymentOrderId(), "BOOKING-" + request.getRequestId(),
-                redirectUrl, webhookUrl, expiry(Instant.now()));
+        long cents = bookingCents(job);
+        Tokenization tokenize = genieCustomerId != null && saveCard ? Tokenization.SAVE : null;
+        var created = create(new CreateTransaction(cents, "LKR", request.getPaymentOrderId(), "BOOKING-" + request.getRequestId(),
+                redirectUrl, webhookUrl, expiry(Instant.now()), genieCustomerId, tokenize, null), request.getPaymentOrderId(), cents);
+        return new Checkout(created.url(), Map.of("transactionId", created.id()), "PAYMENT_PENDING",
+                PROVIDER, Checkout.REDIRECT, redirectUrl);
+    }
+
+    /** Genie page that only stores a card (no charge). Genie requires an amount of at least LKR 0.30 even here. */
+    public Checkout addCard(String genieCustomerId, String localId) {
+        requireReady();
+        var created = create(new CreateTransaction(ADD_CARD_CENTS, "LKR", localId, null, redirectUrl, webhookUrl,
+                expiry(Instant.now()), genieCustomerId, Tokenization.SAVE, Boolean.TRUE), localId, ADD_CARD_CENTS);
+        return new Checkout(created.url(), Map.of("transactionId", created.id()), "PENDING", PROVIDER, Checkout.REDIRECT, redirectUrl);
+    }
+
+    /**
+     * Creates the booking transaction for a saved card and charges the card. Returns the created transaction id
+     * even when the charge call fails, so the caller can keep the order open and read the real outcome later.
+     */
+    public SavedCardCharge chargeSavedCard(BookingRequest request, Job job, String genieCustomerId, String tokenId, String payerIp) {
+        requireReady();
+        long cents = bookingCents(job);
+        var created = create(new CreateTransaction(cents, "LKR", request.getPaymentOrderId(), "BOOKING-" + request.getRequestId(),
+                redirectUrl, webhookUrl, expiry(Instant.now()), genieCustomerId, null, null), request.getPaymentOrderId(), cents);
+        try {
+            var charged = client.post().uri(api() + "/public-customers/charge")
+                    .header(HttpHeaders.AUTHORIZATION, apiKey).contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .body(new ChargeToken(genieCustomerId, created.id(), tokenId, payerIp))
+                    .retrieve().body(Transaction.class);
+            return new SavedCardCharge(created.id(), charged);
+        } catch (RestClientException e) {
+            log.warn("Genie saved-card charge failed for order {}: {}", request.getPaymentOrderId(), e.getMessage());
+            return new SavedCardCharge(created.id(), null);
+        }
+    }
+
+    public String createCustomer(String name, String email, String externalId) {
+        requireReady();
+        try {
+            var created = client.post().uri(api() + "/public-customers/")
+                    .header(HttpHeaders.AUTHORIZATION, apiKey).contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON).body(new CreateCustomer(name, email, email, externalId))
+                    .retrieve().body(Customer.class);
+            if (created == null || blank(created.id())) throw new PaymentUnavailableException("Genie returned no customer");
+            return created.id();
+        } catch (RestClientException e) {
+            log.warn("Genie customer create failed for {}: {}", externalId, e.getMessage());
+            throw new PaymentUnavailableException("Saved cards are not available right now; please try again");
+        }
+    }
+
+    /** Saved cards of a Genie customer, deleted ones left out. */
+    public java.util.List<CardToken> cards(String genieCustomerId) {
+        if (apiKey.isBlank()) throw new PaymentUnavailableException("Genie is not configured");
+        requireId(genieCustomerId);
+        try {
+            var page = client.get().uri(api() + "/public-customers/{id}/tokens", genieCustomerId)
+                    .header(HttpHeaders.AUTHORIZATION, apiKey).accept(MediaType.APPLICATION_JSON)
+                    .retrieve().body(TokenPage.class);
+            if (page == null || page.items() == null) return java.util.List.of();
+            return page.items().stream().filter(t -> t != null && !blank(t.id()) && !Boolean.TRUE.equals(t.deleted())).toList();
+        } catch (RestClientException e) {
+            log.warn("Genie card list failed: {}", e.getMessage());
+            throw new PaymentUnavailableException("Saved cards could not be loaded; please try again");
+        }
+    }
+
+    public void removeCard(String genieCustomerId, String tokenId) {
+        if (apiKey.isBlank()) throw new PaymentUnavailableException("Genie is not configured");
+        requireId(genieCustomerId); requireId(tokenId);
+        try {
+            client.delete().uri(api() + "/public-customers/{c}/tokens/{t}", genieCustomerId, tokenId)
+                    .header(HttpHeaders.AUTHORIZATION, apiKey).retrieve().toBodilessEntity();
+        } catch (RestClientException e) {
+            log.warn("Genie card delete failed: {}", e.getMessage());
+            throw new PaymentUnavailableException("The card could not be removed; please try again");
+        }
+    }
+
+    private Transaction create(CreateTransaction body, String localId, long cents) {
         Transaction created;
         try {
             created = client.post().uri(api() + "/public/v2/transactions")
                     .header(HttpHeaders.AUTHORIZATION, apiKey).contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON).body(body).retrieve().body(Transaction.class);
         } catch (RestClientException e) {
-            log.warn("Genie transaction create failed for order {}: {}", request.getPaymentOrderId(), e.getMessage());
+            log.warn("Genie transaction create failed for order {}: {}", localId, e.getMessage());
             throw new PaymentUnavailableException("Card payment could not be started; please try again");
         }
-        if (created == null || blank(created.id()) || blank(created.url()) || !request.getPaymentOrderId().equals(created.localId())
+        if (created == null || blank(created.id()) || blank(created.url()) || !localId.equals(created.localId())
                 || created.amount() == null || created.amount() != cents)
             throw new PaymentUnavailableException("Card payment could not be started; please try again");
-        return new Checkout(created.url(), Map.of("transactionId", created.id()), "PAYMENT_PENDING",
-                PROVIDER, Checkout.REDIRECT, redirectUrl);
+        return created;
+    }
+    private static long bookingCents(Job job) {
+        if (!"LKR".equals(job.getCurrencyCode()) || job.getExpectedAmount() == null || job.getExpectedAmount().signum() <= 0)
+            throw new IllegalArgumentException("A positive LKR card price is required");
+        return job.getExpectedAmount().setScale(2, RoundingMode.UNNECESSARY).movePointRight(2).longValueExact();
+    }
+    private static void requireId(String id) {
+        if (blank(id) || !id.matches("[A-Za-z0-9_-]{1,64}")) throw new IllegalArgumentException("Invalid Genie id");
     }
 
     /** Source of truth for a transaction. Works while checkout is switched off, so open payments still settle. */
     public Transaction fetch(String transactionId) {
         if (apiKey.isBlank()) throw new PaymentUnavailableException("Genie verification is not configured");
-        if (blank(transactionId) || !transactionId.matches("[A-Za-z0-9_-]{1,64}"))
-            throw new IllegalArgumentException("Invalid Genie transaction id");
+        requireId(transactionId);
         try {
             var tx = client.get().uri(api() + "/public/transactions/{id}", transactionId)
                     .header(HttpHeaders.AUTHORIZATION, apiKey).accept(MediaType.APPLICATION_JSON)
@@ -162,9 +255,33 @@ public class GenieBookingCheckout {
         catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
 
+    /** Card-on-file settings Genie accepts: ad-hoc, customer-present payments. */
+    record Tokenization(boolean tokenize, String paymentType, String recurringFrequency) {
+        static final Tokenization SAVE = new Tokenization(true, "UNSCHEDULED", "UNSCHEDULED");
+    }
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record CreateTransaction(long amount, String currency, String localId, String customerReference,
-                             String redirectUrl, String webhook, String expires) {}
+                             String redirectUrl, String webhook, String expires, String customerId,
+                             Tokenization tokenizationDetails, Boolean addCardToVault) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record ChargeToken(String customerId, String transactionId, String tokenId, String payerIpAddress) {}
+    record CreateCustomer(String name, String email, String billingEmail, String externalId) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Customer(String id) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record TokenPage(java.util.List<CardToken> items) {}
+    /** A saved card at Genie. paddedCardNumber is masked, for example 512345xxxxxx0008. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record CardToken(String id, String brand, String paddedCardNumber, String tokenExpiryMonth,
+                            String tokenExpiryYear, Boolean deleted) {
+        public String last4() {
+            if (paddedCardNumber == null) return null;
+            String digits = paddedCardNumber.replaceAll("[^0-9]", "");
+            return digits.length() >= 4 ? digits.substring(digits.length() - 4) : null;
+        }
+    }
+    /** charged is null when the charge call itself failed; read the transaction to learn the outcome. */
+    public record SavedCardCharge(String transactionId, Transaction charged) {}
 
     /** The fields this server reads; Genie returns many more. Amount is in cents. */
     @JsonIgnoreProperties(ignoreUnknown = true)
