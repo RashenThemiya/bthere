@@ -4,6 +4,7 @@ import com.jobhub.dto.customer.WalletApi.*;
 import com.jobhub.entity.finance.*;
 import com.jobhub.entity.job.Job;
 import com.jobhub.exception.*;
+import com.jobhub.payments.FundingModes;
 import com.jobhub.repository.auth.UserRepository;
 import com.jobhub.repository.customer.CustomerRepository;
 import com.jobhub.repository.finance.*;
@@ -129,13 +130,13 @@ public class WalletService {
         BigDecimal amount = money(job.getExpectedAmount(), currency);
         lockUsers(List.of(userId));
         var wallet = lockedWallet(userId, currency);
-        if("PAYHERE_SANDBOX".equals(wallet.getFundingMode()))throw new ConflictException("Sandbox earnings cannot fund wallet bookings");
+        if(FundingModes.sandboxCard(wallet.getFundingMode()))throw new ConflictException("Sandbox earnings cannot fund wallet bookings");
         if(requestFlow && bucket(wallet,"AVAILABLE").compareTo(amount)<0)
             throw new InsufficientWalletFundsException(currency,amount,bucket(wallet,"AVAILABLE"));
-        if(requestFlow && !Set.of("PAYHERE","MOCK").contains(wallet.getFundingMode()==null?"":wallet.getFundingMode()))
+        if(requestFlow && !FundingModes.in(FundingModes.SPENDABLE,wallet.getFundingMode()))
             throw new ConflictException("Wallet funding source requires reconciliation before booking");
         var operation = operation(key, "BOOKING_RESERVE", userId, job, amount, userId, "POSTED");
-        if("PAYHERE".equals(wallet.getFundingMode()) || requestFlow)operation.setFundingMode(wallet.getFundingMode());
+        if(FundingModes.liveCard(wallet.getFundingMode()) || requestFlow)operation.setFundingMode(wallet.getFundingMode());
         post(operation, List.of(new Posting(wallet, "AVAILABLE", amount.negate()), new Posting(wallet, "RESERVED", amount)));
         job.setPaymentStatus("RESERVED"); jobs.save(job);
         return response(operation);
@@ -242,7 +243,7 @@ public class WalletService {
         BigDecimal share = net.divide(BigDecimal.valueOf(recipients.size()), scale, RoundingMode.DOWN);
         List<Posting> postings = new ArrayList<>();
         var payer=lockedWallet(op.getOwnerUserId(),op.getCurrencyCode());
-        if("PAYHERE".equals(payer.getFundingMode()))op.setFundingMode("PAYHERE");
+        if(FundingModes.liveCard(payer.getFundingMode()))op.setFundingMode(payer.getFundingMode());
         postings.add(new Posting(payer, "RESERVED", op.getAmount().negate()));
         for (int i = 0; i < recipients.size(); i++) {
             BigDecimal value = i == recipients.size()-1 ? net.subtract(share.multiply(BigDecimal.valueOf(i))) : share;
@@ -255,7 +256,7 @@ public class WalletService {
         return response(op);
     }
 
-    /** Internal completion hook. Payment proof is persisted by the verified PayHere callback only. */
+    /** Internal completion hook. Payment proof is persisted by a verified gateway notice only. */
     @Transactional
     public Operation settleCardBooking(Long customerUserId,Long jobId) {return settleRequestBooking(customerUserId,jobId,false);}
     @Transactional
@@ -277,7 +278,7 @@ public class WalletService {
         if(walletPayment) {
             reserved=reservation(jobId);requireReservationCurrency(job,reserved);
             if(!customerUserId.equals(reserved.getOwnerUserId()) || !"WALLET".equals(job.getPaymentMethod())
-                    || !Objects.equals(mode,reserved.getFundingMode()) || !Set.of("PAYHERE","MOCK").contains(mode==null?"":mode))
+                    || !Objects.equals(mode,reserved.getFundingMode()) || !FundingModes.in(FundingModes.SPENDABLE,mode))
                 throw new ConflictException("Wallet reservation funding proof does not match the booking");
             reference="WALLET_RESERVATION:"+reserved.getOperationId();
         } else {
@@ -286,7 +287,7 @@ public class WalletService {
                     .filter(n -> request.getRequestId().equals(n.getRequestId())).isEmpty()
                     || paymentNotices.findByPaymentIdAndStatusCode(reference,"-3").isPresent())
                 throw new ConflictException("Verified successful card payment is required for settlement");
-            if(!Set.of("PAYHERE","PAYHERE_SANDBOX","MOCK").contains(mode==null?"":mode))
+            if(!FundingModes.in(FundingModes.CARD_OR_MOCK,mode))
                 throw new ConflictException("Payment environment is missing; merchant reconciliation is required");
             if("MOCK".equals(mode) && !reference.startsWith("MOCK-BR-"+request.getRequestId()+"-METHOD-"))
                 throw new ConflictException("Synthetic card payment proof is required");
@@ -339,16 +340,16 @@ public class WalletService {
         lockUsers(List.of(customerUserId,provider.getUserId()));
         var wallet=lockedWallet(provider.getUserId(),currency);
         Wallet payer=walletPayment?lockedWallet(customerUserId,currency):null;
-        if(walletPayment && !mode.equals(payer.getFundingMode()))throw new ConflictException("Wallet funding source changed");
+        if(walletPayment && !FundingModes.sameEnvironment(mode,payer.getFundingMode()))throw new ConflictException("Wallet funding source changed");
         var op=operation(key,settlementType,customerUserId,job,gross,customerUserId,"PROCESSING");
         op.setFundingMode(mode);op.setPaymentReference(reference);op.setPlatformFeePercentage(split.percentage());
         op.setPlatformFee(split.platformFee());op.setProviderEarnings(split.providerEarnings());
         var postings=new ArrayList<Posting>();
         postings.add(walletPayment?new Posting(payer,"RESERVED",gross.negate()):
-            new Posting(null,"MOCK".equals(mode)?"MOCK_CLEARING":"PAYHERE_SANDBOX".equals(mode)?"PAYHERE_SANDBOX_CLEARING":"PAYHERE_CLEARING",gross.negate()));
+            new Posting(null,FundingModes.clearingAccount(mode),gross.negate()));
         postings.add(new Posting(wallet,"AVAILABLE",split.providerEarnings()));
         if(split.platformFee().signum()>0)postings.add(new Posting(null,
-                "PAYHERE_SANDBOX".equals(mode)?"SANDBOX_PLATFORM_FEE":"MOCK".equals(mode)?"MOCK_PLATFORM_FEE":"PLATFORM_FEE",split.platformFee()));
+                FundingModes.platformFeeAccount(mode),split.platformFee()));
         post(op,postings);
         job.setPaymentStatus("SETTLED");jobs.save(job);
         request.setSettlementStatus("POSTED");request.setSettlementOperationId(op.getOperationId());
@@ -397,7 +398,7 @@ public class WalletService {
                     .filter(n -> request.getRequestId().equals(n.getRequestId())).isEmpty()
                     || paymentNotices.findByPaymentIdAndStatusCode(reference,"-3").isPresent())
                 throw new ConflictException("Verified successful card payment is required for a refund");
-            if(!Set.of("PAYHERE","PAYHERE_SANDBOX","MOCK").contains(mode==null?"":mode))
+            if(!FundingModes.in(FundingModes.CARD_OR_MOCK,mode))
                 throw new ConflictException("Payment environment is missing; merchant reconciliation is required");
             if("MOCK".equals(mode) && !"MOCK".equalsIgnoreCase(selectedGateway == null ? paymentProvider : selectedGateway.name()))
                 throw new ConflictException("Mock funds cannot be used outside mock mode");
@@ -416,11 +417,11 @@ public class WalletService {
         op.setPlatformFeePercentage(job.getPlatformFeePercentage());op.setPlatformFee(platformShare);op.setProviderEarnings(providerShare);
         var postings=new ArrayList<Posting>();
         postings.add(walletPayment?new Posting(customerWallet,"RESERVED",gross.negate()):
-                new Posting(null,"MOCK".equals(mode)?"MOCK_CLEARING":"PAYHERE_SANDBOX".equals(mode)?"PAYHERE_SANDBOX_CLEARING":"PAYHERE_CLEARING",gross.negate()));
+                new Posting(null,FundingModes.clearingAccount(mode),gross.negate()));
         if(refund.signum()>0)postings.add(new Posting(customerWallet,"AVAILABLE",refund));
         if(providerShare.signum()>0)postings.add(new Posting(lockedWallet(providerUserId,currency),"AVAILABLE",providerShare));
         if(platformShare.signum()>0)postings.add(new Posting(null,
-                "PAYHERE_SANDBOX".equals(mode)?"SANDBOX_PLATFORM_FEE":"MOCK".equals(mode)?"MOCK_PLATFORM_FEE":"PLATFORM_FEE",platformShare));
+                FundingModes.platformFeeAccount(mode),platformShare));
         post(op,postings);
         String status=refund.compareTo(gross)==0?"REFUNDED":refund.signum()==0?"CANCELLATION_SETTLED":"PARTIALLY_REFUNDED";
         job.setPaymentStatus(status);jobs.save(job);
@@ -457,8 +458,8 @@ public class WalletService {
         var provider = wallets.lockOwned(p.getProviderUserId(), currency).orElse(null);
         if (provider == null || !"ACTIVE".equals(provider.getStatus()) || provider.getAvailableBalance() == null) return BigDecimal.ZERO;
         String mode = provider.getFundingMode();
-        if (!Set.of("PAYHERE", "PAYHERE_SANDBOX", "MOCK").contains(mode == null ? "" : mode)) return BigDecimal.ZERO;
-        if (p.getFundingMode() != null && !p.getFundingMode().equals(mode)) return BigDecimal.ZERO;
+        if (!FundingModes.in(FundingModes.CARD_OR_MOCK, mode)) return BigDecimal.ZERO;
+        if (p.getFundingMode() != null && !FundingModes.sameEnvironment(p.getFundingMode(), mode)) return BigDecimal.ZERO;
         if ("MOCK".equals(mode) && !"MOCK".equalsIgnoreCase(selectedGateway == null ? paymentProvider : selectedGateway.name()))
             return BigDecimal.ZERO;
         BigDecimal take = outstanding.min(provider.getAvailableBalance()).setScale(2, RoundingMode.DOWN);
@@ -469,7 +470,7 @@ public class WalletService {
             boolean usable = customerActive;
             if (usable) {
                 customer = lockedWallet(p.getCustomerUserId(), currency);
-                usable = "ACTIVE".equals(customer.getStatus()) && (!hasFunds(customer) || mode.equals(customer.getFundingMode()));
+                usable = "ACTIVE".equals(customer.getStatus()) && (!hasFunds(customer) || FundingModes.sameEnvironment(mode, customer.getFundingMode()));
             }
             if (!usable) {
                 // Collect only the platform's part now; the customer's part waits for a later collection.
@@ -558,7 +559,7 @@ public class WalletService {
     }
 
     private static String platformFeeAccount(String mode) {
-        return "PAYHERE_SANDBOX".equals(mode) ? "SANDBOX_PLATFORM_FEE" : "MOCK".equals(mode) ? "MOCK_PLATFORM_FEE" : "PLATFORM_FEE";
+        return FundingModes.platformFeeAccount(mode);
     }
 
     /** Chargeback does not silently reverse already-earned/spent money; freeze it for finance review. */
@@ -589,12 +590,12 @@ public class WalletService {
         }
         var affected = postings.stream().map(Posting::wallet).filter(Objects::nonNull).distinct().toList();
         String explicitFunding=op.getFundingMode();
-        boolean cardFunds="PAYHERE".equals(explicitFunding) || "PAYHERE_SANDBOX".equals(explicitFunding);
+        boolean cardFunds=FundingModes.card(explicitFunding);
         boolean mockPosting = "MOCK".equals(explicitFunding) || !cardFunds && affected.stream().anyMatch(w -> "MOCK".equals(w.getFundingMode()));
         if(mockPosting && !"MOCK".equalsIgnoreCase(selectedGateway == null ? paymentProvider : selectedGateway.name()))
             throw new ConflictException("Mock funds cannot be used outside mock mode");
         for (var wallet : affected) {
-            if(cardFunds && !explicitFunding.equals(wallet.getFundingMode()) && hasFunds(wallet))
+            if(cardFunds && !FundingModes.sameEnvironment(explicitFunding,wallet.getFundingMode()) && hasFunds(wallet))
                 throw new ConflictException("Sandbox, live card and other wallet funds cannot be mixed");
             if (mockPosting && !"MOCK".equals(wallet.getFundingMode()) && (bucket(wallet,"AVAILABLE").signum()!=0
                     || bucket(wallet,"RESERVED").signum()!=0 || bucket(wallet,"PENDING").signum()!=0)) {

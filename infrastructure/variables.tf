@@ -67,6 +67,18 @@ variable "enable_push_notifications" {
   default     = false
 }
 
+variable "enable_genie_payments" {
+  description = "Genie Business card checkout: inject BOOKING_GENIE_API_KEY from the application secret. Add that key to the secret first, or new tasks cannot start."
+  type        = bool
+  default     = false
+}
+
+variable "genie_sandbox" {
+  description = "Use the Genie sandbox (api.uat.geniebiz.lk). Set false only with the live API key in the secret."
+  type        = bool
+  default     = true
+}
+
 variable "enable_schema_migrations" {
   description = "Run Flyway migrations (V003 onwards) at application startup. Grant the application database user ALTER, CREATE, INDEX, REFERENCES and DROP first (see STAGING_DATABASE_PREPARATION.md), or new tasks cannot start."
   type        = bool

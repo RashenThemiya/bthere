@@ -45,8 +45,8 @@ public class ProfileOverviewService {
     static final Set<String> CAPTURED = Set.of("PAID", "SETTLED", "REFUNDED", "PARTIALLY_REFUNDED", "CANCELLATION_SETTLED");
     /** Payment captured but the final outcome is still being resolved by operations. */
     static final Set<String> UNDER_REVIEW = Set.of("PAID_REVIEW", "REFUND_REVIEW", "CHARGEDBACK");
-    static final Set<String> LIVE_FUNDING = Set.of("PAYHERE");
-    static final Set<String> TEST_FUNDING = Set.of("MOCK", "PAYHERE_SANDBOX");
+    static final Set<String> LIVE_FUNDING = Set.of("PAYHERE", "GENIE");
+    static final Set<String> TEST_FUNDING = Set.of("MOCK", "PAYHERE_SANDBOX", "GENIE_SANDBOX");
 
     private final UserRepository users;
 

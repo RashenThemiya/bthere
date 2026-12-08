@@ -3,6 +3,9 @@
 WALLET is now supported alongside CARD. See [WALLET_BOOKING_REQUESTS_API.md](WALLET_BOOKING_REQUESTS_API.md)
 for confirm-wallet, structured shortfalls, reserved payment states and automatic settlement.
 
+Card checkout through Genie Business (Dialog Pay), selected as `GENIE` in payment settings, is documented in
+[GENIE_PAYMENTS_API.md](GENIE_PAYMENTS_API.md). It returns `launchMode` REDIRECT instead of PayHere form fields.
+
 Superadmin read-only request/booking/offer/payment/settlement monitoring is documented
 in [ADMIN_BOOKING_MONITOR_API.md](ADMIN_BOOKING_MONITOR_API.md).
 

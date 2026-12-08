@@ -75,6 +75,7 @@ jobs:
           APP_ENV: ${{ secrets.APP_ENV }}
           IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/jobhub:latest
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GENIE_API_KEY: ${{ secrets.GENIE_API_KEY }}
         run: |
           AWS_PORT="${AWS_PORT:-22}"
           FULL_ENV="$APP_ENV"
@@ -82,6 +83,12 @@ jobs:
             # Push notifications: the Firebase key on one line, single-quoted so Compose keeps it as is.
             FIREBASE_ONE_LINE="$(printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" | jq -c .)"
             FULL_ENV="$(printf '%s\nBOOKING_PUSH_SERVICE_ACCOUNT_JSON='"'"'%s'"'"'\n' "$APP_ENV" "$FIREBASE_ONE_LINE")"
+          fi
+          if [ -n "${GENIE_API_KEY:-}" ]; then
+            # Genie Business card checkout. Dev always uses the Genie sandbox (api.uat.geniebiz.lk).
+            GENIE_BASE="https://jobhub.pentarixlabs.com/api/v1/payments/genie"
+            FULL_ENV="$(printf '%s\nBOOKING_GENIE_ENABLED=true\nBOOKING_GENIE_SANDBOX=true\nBOOKING_GENIE_API_KEY=%s\nBOOKING_GENIE_WEBHOOK_URL=%s/webhook\nBOOKING_GENIE_REDIRECT_URL=%s/return\n' \
+              "$FULL_ENV" "$GENIE_API_KEY" "$GENIE_BASE" "$GENIE_BASE")"
           fi
           APP_ENV_BASE64="$(printf '%s' "$FULL_ENV" | base64 -w 0)"
           COMPOSE_BASE64="$(base64 -w 0 docker-compose.yml)"

@@ -46,6 +46,11 @@ public class CustomerBookingRequestController {
     public Checkout confirm(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id,@Valid @RequestBody Confirm input) {
         return service.confirm(user.id(),id,input);
     }
+    /** After the Genie payment page closes: reads the outcome from Genie now and returns the updated request. */
+    @PostMapping("/booking-requests/{id}/payment/refresh")
+    public View refreshPayment(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id) {
+        return service.refreshPayment(user.id(),id);
+    }
     @PostMapping("/booking-requests/{id}/confirm-wallet")
     public View confirmWallet(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id) {return service.confirmWallet(user.id(),id);}
     @PostMapping("/booking-requests/{id}/payment-method")

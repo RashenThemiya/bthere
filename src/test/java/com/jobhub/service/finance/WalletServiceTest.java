@@ -133,6 +133,18 @@ class WalletServiceTest {
         assertThatThrownBy(() -> service.settleCardBooking(25L,100L)).hasMessageContaining("cannot be mixed");
         verify(ledger,never()).save(any());assertThat(balances.get(42L).getAvailableBalance()).isEqualByComparingTo("5");
     }
+    @Test void genieLiveMoneySharesLiveWalletAndPostsToItsOwnClearingAccount() {
+        var r=cardFixture();seedTestFixture(42L,"5");balances.get(42L).setFundingMode("PAYHERE");r.setPaymentFundingMode("GENIE");
+        service.settleCardBooking(25L,100L);
+        assertThat(entries).anyMatch(e -> "GENIE_CLEARING".equals(e.getBucket()) && e.getDelta().compareTo(new BigDecimal("-20"))==0);
+        assertThat(entries).noneMatch(e -> "PAYHERE_CLEARING".equals(e.getBucket()));
+        assertThat(balances.get(42L).getFundingMode()).isEqualTo("GENIE");
+    }
+    @Test void genieSandboxCannotMixWithLiveBalance() {
+        var r=cardFixture();seedTestFixture(42L,"5");balances.get(42L).setFundingMode("GENIE");r.setPaymentFundingMode("GENIE_SANDBOX");
+        assertThatThrownBy(() -> service.settleCardBooking(25L,100L)).hasMessageContaining("cannot be mixed");
+        verify(ledger,never()).save(any());
+    }
     @Test void sandboxCreditsAreTaggedAndCannotFundWalletBookings() {
         var r=cardFixture();r.setPaymentFundingMode("PAYHERE_SANDBOX");service.settleCardBooking(25L,100L);
         assertThat(balances.get(42L).getFundingMode()).isEqualTo("PAYHERE_SANDBOX");

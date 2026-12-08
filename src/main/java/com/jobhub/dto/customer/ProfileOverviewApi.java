@@ -21,7 +21,7 @@ public final class ProfileOverviewApi {
 
     /**
      * Counts are over all of the customer's bookings and open requests, not only the recent lists.
-     * spending covers real (PAYHERE-funded) payments; testSpending covers MOCK and PAYHERE_SANDBOX payments.
+     * spending covers real (PAYHERE or GENIE funded) payments; testSpending covers MOCK, PAYHERE_SANDBOX and GENIE_SANDBOX payments.
      * excludedPaymentCount counts bookings whose money cannot be stated yet (under review, chargeback,
      * unknown funding source); they are in neither total.
      */

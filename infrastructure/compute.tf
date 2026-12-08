@@ -144,7 +144,7 @@ resource "aws_ecs_task_definition" "app" {
     image        = "${aws_ecr_repository.backend.repository_url}:${var.image_tag}"
     essential    = true
     portMappings = [{ containerPort = 8080, protocol = "tcp" }]
-    environment = [
+    environment = concat([
       { name = "SERVER_PORT", value = "8080" },
       { name = "JPA_DDL_AUTO", value = "validate" },
       { name = "FLYWAY_ENABLED", value = tostring(var.enable_schema_migrations) },
@@ -157,12 +157,19 @@ resource "aws_ecs_task_definition" "app" {
       { name = "REDIS_HOST", value = aws_elasticache_replication_group.main.primary_endpoint_address },
       { name = "REDIS_SSL_ENABLED", value = "true" },
       { name = "NOTIFICATIONS_WS_BROADCAST", value = "redis" }
-    ]
+      ], var.enable_genie_payments ? [
+      { name = "BOOKING_GENIE_ENABLED", value = "true" },
+      { name = "BOOKING_GENIE_SANDBOX", value = tostring(var.genie_sandbox) },
+      { name = "BOOKING_GENIE_WEBHOOK_URL", value = "https://${var.api_domain}/api/v1/payments/genie/webhook" },
+      { name = "BOOKING_GENIE_REDIRECT_URL", value = "https://${var.api_domain}/api/v1/payments/genie/return" }
+    ] : [])
     secrets = concat(
       [for key in concat(
         ["DB_URL", "DB_USERNAME", "DB_PASSWORD", "JWT_SECRET", "OTP_HASH_SECRET", "BOOKING_VERIFICATION_KEY", "SUPER_ADMIN_PASSWORD"],
         # Firebase service-account JSON for push; ECS refuses to start a task if the key is missing from the secret.
-        var.enable_push_notifications ? ["BOOKING_PUSH_SERVICE_ACCOUNT_JSON"] : []
+        var.enable_push_notifications ? ["BOOKING_PUSH_SERVICE_ACCOUNT_JSON"] : [],
+        # Genie Business API key; same rule: add it to the secret before turning this on.
+        var.enable_genie_payments ? ["BOOKING_GENIE_API_KEY"] : []
         ) : {
         name      = key
         valueFrom = "${var.application_secret_arn}:${key}::"

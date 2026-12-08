@@ -8,6 +8,8 @@ import com.jobhub.dto.job.BookingRequestsApi.*;
 import com.jobhub.entity.job.*;
 import com.jobhub.entity.provider.ServiceOption;
 import com.jobhub.exception.*;
+import com.jobhub.payments.FundingModes;
+import com.jobhub.payments.GenieBookingCheckout;
 import com.jobhub.payments.PayHereBookingCheckout;
 import com.jobhub.repository.auth.UserRepository;
 import com.jobhub.repository.job.*;
@@ -66,9 +68,14 @@ public class BookingRequestService {
     private AutoCancelRules autoCancel;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.jobhub.service.engagement.NotificationService notifications;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private GenieBookingCheckout genie;
+
+    private boolean genieSelected() {return genie!=null && genie.selected();}
 
     private void requireCardReady() {
         if(paymentGateway.isMock()) paymentGateway.requireEnabled();
+        else if(genieSelected()) genie.requireReady();
         else checkout.requireReady();
     }
 
@@ -560,9 +567,10 @@ public class BookingRequestService {
         var zone=ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
         if(!job.getStartDatetime().atZone(zone).toInstant().isAfter(Instant.now())) throw new ConflictException("Booking start time has passed");
         r.setPaymentOrderId("BR-"+UUID.randomUUID()); r.setCheckoutMethod(contact.cardMethod());
-        var session=checkout.checkout(r,job,contact);
+        boolean useGenie=genieSelected();
+        var session=useGenie?genie.checkout(r,job):checkout.checkout(r,job,contact);
         job.setPaymentStatus("PENDING");
-        r.setPaymentFundingMode(checkout.fundingMode());
+        r.setPaymentFundingMode(useGenie?genie.fundingMode():checkout.fundingMode());
         r.setCheckoutJson(write(session)); r.setStatus("PAYMENT_PENDING"); r.setPaymentStatus("PENDING"); r.setPaymentStartedAt(Instant.now());
         return session;
     }
@@ -763,40 +771,81 @@ public class BookingRequestService {
         if(r.getOutcomeReason()==null) r.setOutcomeReason("CUSTOMER_CANCELLED");
         stop(r,"CANCELLED"); return view(r);
     }
+    /**
+     * A verified gateway outcome. statusCode uses the PayHere codes for every gateway: 2 paid, 0 pending,
+     * -1 cancelled, -2 failed, -3 reversed or charged back. acceptedMethod false sends a payment to review.
+     */
+    record GatewayNotice(String gateway,String orderId,String paymentId,BigDecimal amount,String currency,
+                         String statusCode,boolean acceptedMethod) {}
     @Transactional
     public void notification(Map<String,String> params) {
         checkout.verify(params);
-        var requestId=requests.findIdByPaymentOrderId(params.get("order_id")).orElseGet(() ->
-                notices.findFirstByPaymentOrderIdOrderByNoticeIdAsc(params.get("order_id"))
+        applyNotice(new GatewayNotice("PAYHERE",params.get("order_id"),params.get("payment_id"),
+                new BigDecimal(params.get("payhere_amount")),params.get("payhere_currency"),params.get("status_code"),
+                Set.of("VISA","MASTER").contains(params.get("method"))));
+    }
+    /**
+     * Genie webhook or customer refresh: the transaction is read from Genie with our API key, so its state,
+     * amount and order id come from Genie itself. Refund and unrelated merchant transactions are ignored.
+     */
+    @Transactional
+    public void genieNotification(String transactionId) {
+        if(genie==null) throw new PaymentUnavailableException("Genie verification is not configured");
+        var tx=genie.fetch(transactionId);
+        String code=GenieBookingCheckout.statusCode(tx.state());
+        if(code==null || tx.localId()==null || !tx.localId().startsWith("BR-")) return;
+        // Genie offers cards, QR and wallets on its page; every confirmed method is real money.
+        applyNotice(new GatewayNotice(GenieBookingCheckout.PROVIDER,tx.localId(),tx.id(),tx.amountDecimal(),tx.currency(),code,true));
+    }
+    /** Customer came back from the Genie page: read the current outcome instead of waiting for the webhook. */
+    @Transactional
+    public View refreshPayment(Long userId,Long id) {
+        var r=requests.findById(id).filter(x -> userId.equals(x.getUserId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Booking request not found"));
+        if(genie!=null && r.getPaymentFundingMode()!=null && r.getPaymentFundingMode().startsWith("GENIE")
+                && Set.of("PAYMENT_PENDING","PAYMENT_RECONCILIATION").contains(r.getStatus()) && r.getCheckoutJson()!=null) {
+            var session=read(r.getCheckoutJson(),Checkout.class);
+            String transactionId=session.fields()==null?null:session.fields().get("transactionId");
+            if(transactionId!=null) genieNotification(transactionId);
+        }
+        return view(owned(userId,id));
+    }
+    private void applyNotice(GatewayNotice n) {
+        if(n.orderId()==null || n.orderId().isBlank() || n.paymentId()==null || n.paymentId().isBlank()
+                || n.amount()==null || n.currency()==null) throw new IllegalArgumentException("Missing payment notification field");
+        var requestId=requests.findIdByPaymentOrderId(n.orderId()).orElseGet(() ->
+                notices.findFirstByPaymentOrderIdOrderByNoticeIdAsc(n.orderId())
                     .map(BookingPaymentNotice::getRequestId).orElseThrow(() -> new ResourceNotFoundException("Payment order not found")));
         var r=locked(requestId); var job=jobs.lockPaymentJob(r.getJobId()).orElseThrow();
         if("MOCK".equals(r.getPaymentFundingMode()))throw new ConflictException("Merchant notifications cannot fund mock bookings");
+        boolean genieOrder=FundingModes.in(Set.of(FundingModes.GENIE,FundingModes.GENIE_SANDBOX),r.getPaymentFundingMode());
+        if(genieOrder!=GenieBookingCheckout.PROVIDER.equals(n.gateway()))
+            throw new ConflictException("Payment notification came from a different gateway than the checkout");
         if(!"CARD".equals(job.getPaymentMethod()))throw new ConflictException("Gateway notifications cannot fund WALLET bookings");
-        if(!job.getCurrencyCode().equals(params.get("payhere_currency"))
-                || job.getExpectedAmount().compareTo(new BigDecimal(params.get("payhere_amount")))!=0)
+        if(!job.getCurrencyCode().equals(n.currency()) || job.getExpectedAmount().compareTo(n.amount())!=0)
             throw new IllegalArgumentException("Payment amount or currency mismatch");
-        String status=params.get("status_code");
+        String status=n.statusCode();
         if(!Set.of("2","0","-1","-2","-3").contains(status)) throw new IllegalArgumentException("Unknown payment status");
-        var previous=notices.lockByPaymentIdAndStatusCode(params.get("payment_id"),status);
+        var previous=notices.lockByPaymentIdAndStatusCode(n.paymentId(),status);
         if(previous.isPresent()) {
             if(!r.getRequestId().equals(previous.get().getRequestId())) throw new ConflictException("Payment belongs to another order");
             return;
         }
-        var notice=new BookingPaymentNotice();notice.setRequestId(r.getRequestId());notice.setPaymentId(params.get("payment_id"));
-        notice.setPaymentOrderId(params.get("order_id"));
+        var notice=new BookingPaymentNotice();notice.setRequestId(r.getRequestId());notice.setPaymentId(n.paymentId());
+        notice.setPaymentOrderId(n.orderId());
         notice.setStatusCode(status);notice.setReceivedAt(Instant.now());notices.saveAndFlush(notice);
-        if(!Objects.equals(r.getPaymentOrderId(),params.get("order_id"))) {
+        if(!Objects.equals(r.getPaymentOrderId(),n.orderId())) {
             if("2".equals(status)) {
                 if(Set.of("PAID","SETTLED","CHARGEDBACK").contains(r.getPaymentStatus()))event(r,r.getUserId(),null,"DUPLICATE_PAYMENT_REVIEW",null);
                 else {
-                    r.setPaymentStatus("REFUND_REVIEW");r.setGatewayPaymentId(params.get("payment_id"));job.setPaymentStatus("PAID_REVIEW");stop(r,"PAYMENT_REVIEW");
+                    r.setPaymentStatus("REFUND_REVIEW");r.setGatewayPaymentId(n.paymentId());job.setPaymentStatus("PAID_REVIEW");stop(r,"PAYMENT_REVIEW");
                 }
             }
             if("-3".equals(status))event(r,r.getUserId(),null,"PAYMENT_REVIEW_REQUIRED",null);
             return; // A stale failed order cannot fail a newer checkout.
         }
         if("-3".equals(status)) {
-            if(r.getGatewayPaymentId()!=null && !r.getGatewayPaymentId().equals(params.get("payment_id"))) {
+            if(r.getGatewayPaymentId()!=null && !r.getGatewayPaymentId().equals(n.paymentId())) {
                 event(r,r.getUserId(),null,"DUPLICATE_PAYMENT_REVIEW",null);return;
             }
             r.setPaymentStatus("CHARGEDBACK"); job.setPaymentStatus("CHARGEDBACK");
@@ -806,31 +855,31 @@ public class BookingRequestService {
         if("2".equals(status)) {
             if("CHARGEDBACK".equals(r.getPaymentStatus())) return;
             if("PAID".equals(r.getPaymentStatus())) {
-                if(!params.get("payment_id").equals(r.getGatewayPaymentId())) {
+                if(!n.paymentId().equals(r.getGatewayPaymentId())) {
                     event(r,r.getUserId(),null,"DUPLICATE_PAYMENT_REVIEW",null);
                 }
                 return;
             }
-            if(!Set.of("VISA","MASTER").contains(params.get("method"))) {
-                r.setPaymentStatus("REFUND_REVIEW"); r.setGatewayPaymentId(params.get("payment_id"));
+            if(!n.acceptedMethod()) {
+                r.setPaymentStatus("REFUND_REVIEW"); r.setGatewayPaymentId(n.paymentId());
                 job.setPaymentStatus("PAID_REVIEW"); stop(r,"PAYMENT_REVIEW"); return;
             }
             if(!Set.of("PAYMENT_PENDING","PAYMENT_RECONCILIATION").contains(r.getStatus())
                     || !"AWAITING_PAYMENT".equals(job.getJobStatus()) || "CHARGEDBACK".equals(r.getPaymentStatus())) {
-                r.setPaymentStatus("REFUND_REVIEW"); r.setGatewayPaymentId(params.get("payment_id"));
+                r.setPaymentStatus("REFUND_REVIEW"); r.setGatewayPaymentId(n.paymentId());
                 job.setPaymentStatus("PAID_REVIEW"); stop(r,"PAYMENT_REVIEW"); return;
             }
             var zone=ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
             if(!job.getStartDatetime().atZone(zone).toInstant().isAfter(Instant.now())) {
-                r.setPaymentStatus("REFUND_REVIEW"); r.setGatewayPaymentId(params.get("payment_id"));
+                r.setPaymentStatus("REFUND_REVIEW"); r.setGatewayPaymentId(n.paymentId());
                 job.setPaymentStatus("PAID_REVIEW"); stop(r,"PAYMENT_REVIEW"); return;
             }
-            r.setGatewayPaymentId(params.get("payment_id"));r.setPaymentStatus("PAID");job.setPaymentStatus("PAID");
+            r.setGatewayPaymentId(n.paymentId());r.setPaymentStatus("PAID");job.setPaymentStatus("PAID");
             confirmService(r,job);
         } else if(Set.of("-1","-2").contains(status) && Set.of("PAYMENT_PENDING","PAYMENT_RECONCILIATION").contains(r.getStatus())) {
-            r.setGatewayPaymentId(params.get("payment_id")); r.setPaymentStatus("FAILED"); job.setPaymentStatus("FAILED");
+            r.setGatewayPaymentId(n.paymentId()); r.setPaymentStatus("FAILED"); job.setPaymentStatus("FAILED");
             // The checkout was started inside a valid window, so the first failure opens the retry window
-            // even when the initial 2-minute window ran out while PayHere was pending.
+            // even when the initial 2-minute window ran out while the gateway was pending.
             startRetryWindow(r,job);
             if(r.getConfirmationExpiresAt()!=null && Instant.now().isBefore(r.getConfirmationExpiresAt())) {
                 r.setStatus("AWAITING_CUSTOMER_CONFIRMATION");

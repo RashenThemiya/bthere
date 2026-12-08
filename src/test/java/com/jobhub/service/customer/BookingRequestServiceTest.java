@@ -796,4 +796,62 @@ class BookingRequestServiceTest {
         assertThat(request.getJobId()).isNull();assertThat(stored.get(0).getStatus()).isEqualTo("PENDING");
         verify(checkout,never()).checkout(any(),any(),any());
     }
+
+    // --- Genie Business (Dialog Pay) ---
+    com.jobhub.payments.GenieBookingCheckout genie;
+    void useGenie(){
+        genie=mock(com.jobhub.payments.GenieBookingCheckout.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"genie",genie);
+    }
+    void payingWithGenie(){
+        accepted();useGenie();
+        when(genie.selected()).thenReturn(true);when(genie.fundingMode()).thenReturn("GENIE_SANDBOX");
+        when(genie.checkout(any(),any())).thenReturn(new Checkout("https://transaction.uat.geniebiz.lk/tx-1",Map.of("transactionId","tx-1"),
+                "PAYMENT_PENDING","GENIE",Checkout.REDIRECT,"https://api.example.test/api/v1/payments/genie/return"));
+        service.confirm(5L,1L,contact());
+    }
+    void genieSays(String id,String state,long cents,String localId){
+        when(genie.fetch(id)).thenReturn(new com.jobhub.payments.GenieBookingCheckout.Transaction(id,state,cents,"LKR",localId,null,"card_payments","VISA"));
+    }
+    @Test void selectedGenieStartsCheckoutAndConfirmedTransactionPaysBooking(){
+        payingWithGenie();
+        verify(checkout,never()).checkout(any(),any(),any());
+        assertThat(request.getPaymentFundingMode()).isEqualTo("GENIE_SANDBOX");assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");
+        genieSays("tx-1","CONFIRMED",100000,request.getPaymentOrderId());service.genieNotification("tx-1");
+        assertThat(request.getStatus()).isEqualTo("CONFIRMED");assertThat(job.getPaymentStatus()).isEqualTo("PAID");
+        assertThat(request.getGatewayPaymentId()).isEqualTo("tx-1");
+    }
+    @Test void geniePendingStateOrWrongAmountDoesNotPay(){
+        payingWithGenie();
+        genieSays("tx-1","QR_CODE_GENERATED",100000,request.getPaymentOrderId());service.genieNotification("tx-1");
+        assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");
+        genieSays("tx-1","CONFIRMED",100,request.getPaymentOrderId());
+        assertThatIllegalArgumentException().isThrownBy(() -> service.genieNotification("tx-1"));
+        assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");assertThat(job.getPaymentStatus()).isEqualTo("PENDING");
+    }
+    @Test void genieRefundAndUnrelatedTransactionsAreIgnoredAndFailureOpensRetry(){
+        payingWithGenie();
+        genieSays("tx-1","REFUNDED",100000,request.getPaymentOrderId());service.genieNotification("tx-1");
+        genieSays("tx-2","CONFIRMED",100000,"some-shop-order");service.genieNotification("tx-2");
+        assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");verify(notices,never()).saveAndFlush(any());
+        genieSays("tx-1","FAILED",100000,request.getPaymentOrderId());service.genieNotification("tx-1");
+        assertThat(request.getPaymentStatus()).isEqualTo("FAILED");assertThat(request.getStatus()).isNotEqualTo("PAYMENT_PENDING");
+    }
+    @Test void gatewayCannotPayAnotherGatewaysOrder(){
+        payingWithGenie();
+        assertThatThrownBy(() -> service.notification(notification("2","pay-1"))).isInstanceOf(ConflictException.class);
+        assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");
+    }
+    @Test void genieNoticeCannotPayPayHereOrder(){
+        paying();useGenie();genieSays("tx-9","CONFIRMED",100000,request.getPaymentOrderId());
+        assertThatThrownBy(() -> service.genieNotification("tx-9")).isInstanceOf(ConflictException.class);
+        assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");
+    }
+    @Test void customerRefreshReadsOutcomeFromGenie(){
+        payingWithGenie();when(requests.findById(1L)).thenAnswer(i -> Optional.of(request));
+        assertThatThrownBy(() -> service.refreshPayment(6L,1L)).isInstanceOf(ResourceNotFoundException.class);
+        genieSays("tx-1","CONFIRMED",100000,request.getPaymentOrderId());
+        assertThat(service.refreshPayment(5L,1L).status()).isEqualTo("CONFIRMED");
+        service.refreshPayment(5L,1L);verify(genie,times(1)).fetch("tx-1");
+    }
 }

@@ -91,7 +91,17 @@ public final class BookingRequestsApi {
                           @NotBlank @Size(max=255) String address,
                           @NotBlank @Size(max=100) String city,
                           @NotBlank @Size(max=100) String country) {}
-    public record Checkout(String actionUrl, Map<String,String> fields, String status) {}
+    /**
+     * launchMode POST_FORM (PayHere): POST fields to actionUrl. REDIRECT (Genie): open actionUrl; the payment page
+     * returns to returnUrl when done. Either way the booking is paid only when the server says so.
+     */
+    public record Checkout(String actionUrl, Map<String,String> fields, String status,
+                           String provider, String launchMode, String returnUrl) {
+        public static final String POST_FORM="POST_FORM", REDIRECT="REDIRECT";
+        public Checkout(String actionUrl, Map<String,String> fields, String status) {
+            this(actionUrl,fields,status,"PAYHERE",POST_FORM,null);
+        }
+    }
     public record MockCard(@NotNull @Positive Long methodId) {}
     public record PaymentMethodChange(@NotBlank @Pattern(regexp="CARD|WALLET") String paymentMethod) {}
     public record PaymentDeadline(@NotNull Instant confirmationExpiresAt) {}

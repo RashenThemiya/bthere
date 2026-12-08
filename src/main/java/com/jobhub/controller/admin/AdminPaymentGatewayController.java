@@ -13,7 +13,9 @@ import org.springframework.web.bind.annotation.*;
 public class AdminPaymentGatewayController {
  private final PaymentGatewaySettingsRepository settings;
  private final com.jobhub.service.audit.AuditService audit;
- public record Update(@NotNull @Pattern(regexp="DISABLED|MOCK|PAYHERE") String provider) {}
+ @org.springframework.beans.factory.annotation.Autowired(required=false)
+ private com.jobhub.payments.GenieBookingCheckout genie;
+ public record Update(@NotNull @Pattern(regexp="DISABLED|MOCK|PAYHERE|GENIE") String provider) {}
  public record View(String provider,boolean configured,boolean testMode) {}
  @GetMapping @Transactional(readOnly=true)
  public View get() { return view(settings.findById(1L).orElseGet(PaymentGatewaySettings::new)); }
@@ -23,6 +25,11 @@ public class AdminPaymentGatewayController {
   var old=view(value); value.setProvider(request.provider()); var result=view(settings.save(value));
   audit.record(actor.id(),"PAYMENT_GATEWAY_CHANGED","PAYMENT_GATEWAY_SETTINGS",1L,old,result); return result;
  }
- private View view(PaymentGatewaySettings s) { return new View(s.getProvider(),"MOCK".equals(s.getProvider()),"MOCK".equals(s.getProvider())); }
+ /** configured: the selected gateway can take payments now. testMode: its money is not real. */
+ private View view(PaymentGatewaySettings s) {
+  String p=s.getProvider();
+  if("GENIE".equals(p)) return new View(p,genie!=null && genie.configured(),genie==null || genie.sandbox());
+  return new View(p,"MOCK".equals(p),"MOCK".equals(p));
+ }
 }
 
