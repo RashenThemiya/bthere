@@ -21,6 +21,8 @@ public class WalletController {
     private final com.jobhub.service.finance.GatewayService gateway;
     private final com.jobhub.service.finance.BankAccountService bankAccounts;
     private final com.jobhub.service.finance.WalletActivityService activity;
+    private final com.jobhub.service.finance.WithdrawalService withdrawals;
+    private final com.jobhub.service.finance.GenieTopupService topups;
     @GetMapping("/wallet-capabilities")
     public Capabilities capabilities() { return gateway.settings().capabilities(); }
     @GetMapping("/payment-settings")
@@ -54,15 +56,38 @@ public class WalletController {
     public Reconciliation reconcile(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable String currency) {
         return wallets.reconcile(user.id(), currency);
     }
+    /** Genie page or saved card when Genie is the gateway, mock card otherwise. See docs/WALLET_TOPUPS_API.md. */
     @PostMapping("/wallets/{currency}/topups")
     public com.jobhub.dto.customer.GatewayApi.Intent topup(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable String currency,
-            @RequestHeader("Idempotency-Key") @NotBlank @Size(max=100) String key, @Valid @RequestBody Amount request) {
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max=100) String key, @Valid @RequestBody Topup request,
+            jakarta.servlet.http.HttpServletRequest http) {
+        if (topups.available())
+            return topups.start(user.id(),currency,request,key,CustomerBookingRequestController.payerIp(http));
+        if (request.cardId()!=null || Boolean.TRUE.equals(request.saveCard()))
+            throw new IllegalArgumentException("Saved cards need the Genie card gateway");
         return gateway.startWallet(user.id(),currency,request.amount(),request.methodId(),"TOPUP",key);
     }
+    /** After the Genie page closes: reads the top-up's outcome from Genie now. */
+    @PostMapping("/payment-intents/{id}/refresh")
+    public com.jobhub.dto.customer.GatewayApi.Intent refreshIntent(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id) {
+        return topups.refresh(user.id(),id);
+    }
+    /** Holds the amount for a bank transfer by finance; see docs/WITHDRAWALS_API.md. */
     @PostMapping("/wallets/{currency}/withdrawals")
     public com.jobhub.dto.customer.GatewayApi.Intent withdraw(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable String currency,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max=100) String key, @Valid @RequestBody Amount request) {
-        return gateway.startWallet(user.id(),currency,request.amount(),request.methodId(),"WITHDRAWAL",key);
+        return withdrawals.request(user.id(),currency,request.amount(),request.methodId(),key);
+    }
+    @GetMapping("/withdrawals")
+    public org.springframework.data.domain.Page<com.jobhub.dto.customer.WithdrawalsApi.View> withdrawals(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestParam(defaultValue="0") @Min(0) int page, @RequestParam(defaultValue="20") @Min(1) @Max(100) int size) {
+        return withdrawals.mine(user.id(),page,size);
+    }
+    @GetMapping("/withdrawals/{withdrawalId}")
+    public com.jobhub.dto.customer.WithdrawalsApi.View withdrawal(@AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable Long withdrawalId) {
+        return withdrawals.mine(user.id(),withdrawalId);
     }
     @PostMapping("/payment-methods/setup")
     public com.jobhub.dto.customer.GatewayApi.Method setup(@AuthenticationPrincipal AuthenticatedUser user,@RequestParam @Pattern(regexp="CARD|BANK_ACCOUNT") String type) {

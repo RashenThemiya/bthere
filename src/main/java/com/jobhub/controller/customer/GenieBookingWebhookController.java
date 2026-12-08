@@ -17,6 +17,7 @@ public class GenieBookingWebhookController {
     private static final Logger log = LoggerFactory.getLogger(GenieBookingWebhookController.class);
     private final BookingRequestService service;
     private final GenieBookingCheckout genie;
+    private final com.jobhub.service.finance.GenieTopupService topups;
 
     @PostMapping(value = "/api/v1/payments/genie/webhook", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> webhook(@RequestBody Map<String, Object> body,
@@ -29,7 +30,8 @@ public class GenieBookingWebhookController {
         if (signature != null && !genie.signatureValid(nonce, timestamp, signature))
             log.warn("Genie webhook signature did not match for {}; reading the transaction from Genie anyway", transactionId);
         try {
-            service.genieNotification(transactionId);
+            if (topups.handles(transactionId)) topups.genieNotification(transactionId);
+            else service.genieNotification(transactionId);
         } catch (ResourceNotFoundException e) {
             // Another server's order (dev and staging share the sandbox) or a deleted request: stop Genie retrying.
             log.info("Genie webhook for unknown order, transaction {}", transactionId);

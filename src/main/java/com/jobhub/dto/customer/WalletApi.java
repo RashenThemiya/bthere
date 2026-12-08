@@ -15,6 +15,12 @@ public final class WalletApi {
     public record Amount(@NotNull @DecimalMin("0.0001") BigDecimal amount, Long methodId) {
         public Amount(BigDecimal amount) { this(amount,null); }
     }
+    /**
+     * Wallet top-up. methodId: a mock card (mock gateway only). With Genie: cardId pays with a saved card
+     * (GET /me/saved-cards); without it the Genie page opens, and saveCard keeps the new card after payment.
+     */
+    public record Topup(@NotNull @DecimalMin("0.0001") BigDecimal amount, Long methodId,
+                        @Pattern(regexp="[A-Za-z0-9_-]{1,64}") String cardId, Boolean saveCard) {}
     public record Operation(Long operationId, String type, Long jobId, String currencyCode,
                             BigDecimal amount, String status,BigDecimal platformFeePercentage,
                             BigDecimal platformFee,BigDecimal providerEarnings,String fundingMode,String paymentReference) {

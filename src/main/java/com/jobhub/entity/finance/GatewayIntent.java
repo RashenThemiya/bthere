@@ -18,5 +18,10 @@ public class GatewayIntent extends AuditedEntity {
     private Long jobId;
     private Long methodId;
     private String status;
+    /** Genie top-ups: the Genie transaction id, its payment page, the funding mode and when the page expires. */
+    @Column(length=64) private String externalId;
+    @Column(length=500) private String checkoutUrl;
+    @Column(length=32) private String fundingMode;
+    private java.time.Instant expiresAt;
     @Version private Long version;
 }

@@ -9,8 +9,13 @@ public final class BankAccountApi {
 
     // ---------- user ----------
 
-    /** All fields are validated by the server (400 BANK_ACCOUNT_INVALID with per-field errors). */
-    public record Register(Long marketId, String accountHolderName, Long bankId, Long branchId, String accountNumber) {}
+    /**
+     * All fields are validated by the server (400 BANK_ACCOUNT_INVALID with per-field errors). proofDocumentKey is the
+     * key from POST /api/v1/uploads/documents of a passbook first page or bank statement showing the holder name and
+     * account number (PDF, JPG, PNG or WebP); finance checks it before verifying.
+     */
+    public record Register(Long marketId, String accountHolderName, Long bankId, Long branchId, String accountNumber,
+                           String proofDocumentKey) {}
 
     /** A rule the form should enforce; the server enforces the same rule. */
     public record FieldRule(String field, boolean required, Integer minLength, Integer maxLength, String pattern,
@@ -31,7 +36,7 @@ public final class BankAccountApi {
     public record Summary(Long bankId, String bankCode, String bankName, Long branchId, String branchCode,
                           String branchName, String accountHolderName, String maskedAccountNumber,
                           String currencyCode, Long marketId, String verificationStatus, String rejectionReason,
-                          Instant submittedAt, Instant reviewedAt) {}
+                          Instant submittedAt, Instant reviewedAt, boolean proofUploaded) {}
 
     // ---------- admin ----------
 
@@ -44,7 +49,10 @@ public final class BankAccountApi {
      * otherRegistrations lists other methods (any user, any status) with the same bank and account number.
      */
     public record AdminDetail(Long methodId, Long userId, String status, Summary bankAccount, String accountNumber,
-                              List<Long> otherRegistrations) {}
+                              List<Long> otherRegistrations, Proof proof) {}
+
+    /** 10-minute link to the uploaded passbook page or statement; null for accounts added before proof was required. */
+    public record Proof(String contentType, String url, Instant expiresAt) {}
 
     public record BankInput(String countryCode, String code, String name, String status, Boolean branchRequired,
                             Integer accountNumberMinLength, Integer accountNumberMaxLength, Integer displayOrder) {}

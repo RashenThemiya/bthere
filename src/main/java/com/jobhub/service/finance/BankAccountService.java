@@ -10,11 +10,11 @@ import com.jobhub.entity.market.Market;
 import com.jobhub.exception.ConflictException;
 import com.jobhub.exception.InvalidFieldsException;
 import com.jobhub.exception.ResourceNotFoundException;
-import com.jobhub.payments.PaymentGateway;
 import com.jobhub.repository.auth.UserRepository;
 import com.jobhub.repository.finance.*;
 import com.jobhub.repository.market.MarketRepository;
 import com.jobhub.service.audit.AuditService;
+import com.jobhub.service.upload.S3PrivateDocumentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -56,8 +56,8 @@ public class BankAccountService {
     private final UserRepository users;
     private final GatewayIntentRepository intents;
     private final BankAccountCipher cipher;
-    private final PaymentGateway gateway;
     private final AuditService audit;
+    private final S3PrivateDocumentService documents;
 
     // ---------- user ----------
 
@@ -79,7 +79,10 @@ public class BankAccountService {
                 new FieldRule("branchId", false, null, null, null,
                         "Required when the selected bank has branchRequired = true; from GET /banks/{bankId}/branches"),
                 new FieldRule("accountNumber", true, null, null, "^[0-9 -]+$",
-                        "Digits only after removing spaces and '-'; length per bank (banks[].accountNumberMinLength..MaxLength)"));
+                        "Digits only after removing spaces and '-'; length per bank (banks[].accountNumberMinLength..MaxLength)"),
+                new FieldRule("proofDocumentKey", true, null, null, null,
+                        "Photo of the passbook first page or a bank statement showing the name and account number. "
+                                + "Upload it with POST /api/v1/uploads/documents (PDF, JPG, PNG or WebP) and send the returned key"));
         return new Form(market.getMarketId(), market.getCountryCode(), currency, fields, options);
     }
 
@@ -129,6 +132,7 @@ public class BankAccountService {
         String holder = holderName(input.accountHolderName(), errors);
         BankBranch branch = bank == null ? null : branch(bank, input.branchId(), errors);
         String accountNumber = accountNumber(input.accountNumber(), bank, errors);
+        ProofFile proof = proof(userId, input.proofDocumentKey(), errors);
         if (!errors.isEmpty()) throw invalid(errors);
 
         lockUser(userId);
@@ -167,6 +171,8 @@ public class BankAccountService {
         detail.setReviewedByUserId(null);
         detail.setReviewedAt(null);
         detail.setRejectionReason(null);
+        detail.setProofDocumentKey(proof.key());
+        detail.setProofContentType(proof.contentType());
         details.save(detail);
         audit.record(userId, existing == null ? "BANK_ACCOUNT_SUBMITTED" : "BANK_ACCOUNT_RESUBMITTED",
                 "PAYMENT_INSTRUMENT", method.getMethodId(), null, safe(detail, bank));
@@ -229,10 +235,15 @@ public class BankAccountService {
         String accountNumber = cipher.decrypt(method.getUserId(), detail.getAccountNumberCiphertext());
         List<Long> others = details.findAllByAccountNumberFingerprint(detail.getAccountNumberFingerprint()).stream()
                 .map(BankAccountDetail::getMethodId).filter(id -> !id.equals(methodId)).sorted().toList();
+        Proof proof = null;
+        if (detail.getProofDocumentKey() != null) {
+            var link = documents.adminViewUrl(detail.getProofDocumentKey());
+            proof = new Proof(detail.getProofContentType(), link.url(), link.expiresAt());
+        }
         audit.record(adminId, "BANK_ACCOUNT_VIEWED", "PAYMENT_INSTRUMENT", methodId, null,
                 Map.of("ownerUserId", method.getUserId()));
         return new AdminDetail(methodId, method.getUserId(), method.getStatus(),
-                summaries(List.of(detail), Map.of(methodId, method)).get(methodId), accountNumber, others);
+                summaries(List.of(detail), Map.of(methodId, method)).get(methodId), accountNumber, others, proof);
     }
 
     @Transactional
@@ -243,6 +254,10 @@ public class BankAccountService {
                     "BANK_ACCOUNT_NOT_PENDING");
         }
         BankAccountDetail detail = detailOf(methodId);
+        if (detail.getProofDocumentKey() == null) {
+            throw new ConflictException("No bank statement or passbook photo was uploaded. Reject it so the user adds "
+                    + "the account again with proof", "BANK_ACCOUNT_PROOF_MISSING");
+        }
         if (details.existsForOtherUser(detail.getAccountNumberFingerprint(), method.getUserId(), Set.of(VERIFIED))) {
             throw new ConflictException("The same bank account is already verified for another user",
                     "BANK_ACCOUNT_DUPLICATE");
@@ -304,7 +319,7 @@ public class BankAccountService {
                     bank == null ? null : bank.getName(), d.getBranchId(), branch == null ? null : branch.getCode(),
                     branch == null ? null : branch.getName(), d.getAccountHolderName(), mask(d.getAccountNumberLast4()),
                     d.getCurrencyCode(), d.getMarketId(), status, REJECTED.equals(status) ? d.getRejectionReason() : null,
-                    d.getSubmittedAt(), d.getReviewedAt()));
+                    d.getSubmittedAt(), d.getReviewedAt(), d.getProofDocumentKey() != null));
         }
         return result;
     }
@@ -322,11 +337,39 @@ public class BankAccountService {
         return counts;
     }
 
+    /** Withdrawals are paid by bank transfer by finance (WithdrawalService), whichever card gateway is selected. */
     private boolean withdrawalsEnabled() {
+        return true;
+    }
+
+    private record ProofFile(String key, String contentType) {}
+
+    private static final Set<String> PROOF_TYPES = Set.of("application/pdf", "image/jpeg", "image/png", "image/webp");
+
+    /**
+     * The user's own private upload (customers/{id}/documents/ or providers/{id}/documents/), present in storage and
+     * a PDF or image. Adds a field error otherwise.
+     */
+    private ProofFile proof(Long userId, String value, Map<String, String> errors) {
+        String key = value == null ? "" : value.trim();
+        if (key.startsWith("s3://")) key = key.substring(Math.max(key.indexOf('/', 5) + 1, 0));
+        String message = "Upload a photo of your passbook's first page or a bank statement (PDF, JPG, PNG or WebP)";
+        if (!key.matches("(?:customers|providers)/" + userId + "/documents/[A-Za-z0-9_-]+[.](?:pdf|jpg|png|webp)")) {
+            errors.put("proofDocumentKey", message);
+            return new ProofFile(null, null);
+        }
         try {
-            return gateway.capabilities() != null && gateway.capabilities().withdrawals();
-        } catch (RuntimeException e) {
-            return false;
+            var file = key.startsWith("customers/") ? documents.inspectCustomerFile(userId, key)
+                    : documents.inspectProviderFile(userId, key);
+            String type = file.contentType() == null ? "" : file.contentType().toLowerCase(Locale.ROOT);
+            if (!PROOF_TYPES.contains(type) || file.size() <= 0) {
+                errors.put("proofDocumentKey", message);
+                return new ProofFile(null, null);
+            }
+            return new ProofFile(key, type);
+        } catch (IllegalArgumentException e) {
+            errors.put("proofDocumentKey", "The uploaded file was not found. Upload it again");
+            return new ProofFile(null, null);
         }
     }
 

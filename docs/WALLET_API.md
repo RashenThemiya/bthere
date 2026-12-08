@@ -39,8 +39,10 @@ is keyed by authenticated userId + ISO currency, never by a client-supplied owne
 - Finance settlement requires a completed reserved booking and two different
   SUPER_ADMIN/FINANCE_ADMIN actors. It cannot be used to create arbitrary credits.
 
-Gateway-dependent capabilities are false. Card/bank linking, card checkout,
-top-ups and withdrawals return 503 and do not mutate balances. There is currently
+**Top-ups by card work with Genie: see [WALLET_TOPUPS_API.md](WALLET_TOPUPS_API.md).** Without Genie (or the
+mock gateway) the gateway-dependent capabilities are false: card/bank linking, card checkout and
+top-ups return 503 and do not mutate balances. Withdrawals are paid by bank transfer
+by finance and work on every server: see [WITHDRAWALS_API.md](WITHDRAWALS_API.md). There is currently
 no supported way to fund a new zero-balance wallet through this application.
 Do not insert test balances into a live database. Pending provider earnings have
 no automatic release-to-available endpoint yet. Chargeback/refund/reconciliation
@@ -68,7 +70,7 @@ GET /api/v1/me/wallet-capabilities
   "bookingReservations": true,
   "cardCheckout": false,
   "topups": false,
-  "withdrawals": false,
+  "withdrawals": true,
   "cardLinking": false,
   "bankLinking": false
 }
@@ -172,9 +174,11 @@ clients must also inspect the booking's current paymentStatus.
 
 ## Gateway-disabled request contracts
 
+With Genie selected, top-ups and saved cards follow [WALLET_TOPUPS_API.md](WALLET_TOPUPS_API.md) instead of the
+503 responses below.
+
 ```http
 POST /api/v1/me/wallets/LKR/topups
-POST /api/v1/me/wallets/LKR/withdrawals
 Idempotency-Key: <nonblank-key-max-100-characters>
 Content-Type: application/json
 ```
@@ -185,11 +189,9 @@ Body (the amount is validated but no external transfer is initiated):
 {"amount": 1000.00}
 ```
 
-An existing own wallet is required. Both endpoints always return 503 with no
-balance changes in this initial implementation. Idempotency-Key is reserved for
-the future integration contract; no successful top-up/withdrawal record is created.
-The current withdrawal request intentionally accepts no bank account information:
-verified payout destinations and transaction-bound reauthentication are not built.
+An existing own wallet is required. Without a gateway it returns 503 with no
+balance changes. Withdrawals (`POST /api/v1/me/wallets/LKR/withdrawals` with a
+verified bank account `methodId`) are documented in [WITHDRAWALS_API.md](WITHDRAWALS_API.md).
 
 ```http
 POST /api/v1/me/payment-methods/setup?type=CARD

@@ -440,6 +440,73 @@ class WalletServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service,"paymentProvider","DISABLED");
         assertThatThrownBy(() -> service.reserveBooking(25L,100L)).hasMessageContaining("outside mock mode");
     }
+    @Test void liveWithdrawalHoldsThenPaysOutToTheBankPayoutAccountOnce() {
+        entries.clear();seedTestFixture(25L,"5000");balances.get(25L).setFundingMode("GENIE");
+        assertThat(service.withdrawalPosting(25L,"LKR",new BigDecimal("2000"),7L,"WITHDRAW_RESERVE",null,25L,null)).isEqualTo("GENIE");
+        service.withdrawalPosting(25L,"LKR",new BigDecimal("2000"),7L,"WITHDRAW_RESERVE",null,25L,null);
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("3000");
+        assertThat(balances.get(25L).getReservedBalance()).isEqualByComparingTo("2000");
+        service.withdrawalPosting(25L,"LKR",new BigDecimal("2000"),7L,"WITHDRAW_SUCCESS","GENIE",1L,"CEFT-123");
+        service.withdrawalPosting(25L,"LKR",new BigDecimal("2000"),7L,"WITHDRAW_SUCCESS","GENIE",1L,"CEFT-123");
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("3000");
+        assertThat(balances.get(25L).getReservedBalance()).isEqualByComparingTo("0");
+        assertThat(entries).filteredOn(e -> "BANK_PAYOUTS".equals(e.getBucket())).singleElement()
+                .satisfies(e -> assertThat(e.getDelta()).isEqualByComparingTo("2000"));
+        assertThat(ops.get("GATEWAY:7:WITHDRAW_SUCCESS").getPaymentReference()).isEqualTo("CEFT-123");
+        assertThat(ops.get("GATEWAY:7:WITHDRAW_SUCCESS").getActorUserId()).isEqualTo(1L);
+        assertThat(entries.stream().filter(e -> e.getOperationId()!=null).map(WalletLedgerEntry::getDelta)
+                .reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("0");
+    }
+    @Test void rejectedWithdrawalReturnsTheMoneyAndSandboxUsesItsOwnAccount() {
+        entries.clear();seedTestFixture(25L,"1500");balances.get(25L).setFundingMode("GENIE_SANDBOX");
+        service.withdrawalPosting(25L,"LKR",new BigDecimal("1500"),8L,"WITHDRAW_RESERVE",null,25L,null);
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("0");
+        service.withdrawalPosting(25L,"LKR",new BigDecimal("1500"),8L,"WITHDRAW_RELEASE","GENIE_SANDBOX",1L,null);
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("1500");
+        assertThat(balances.get(25L).getReservedBalance()).isEqualByComparingTo("0");
+        service.withdrawalPosting(25L,"LKR",new BigDecimal("1000"),9L,"WITHDRAW_RESERVE",null,25L,null);
+        service.withdrawalPosting(25L,"LKR",new BigDecimal("1000"),9L,"WITHDRAW_SUCCESS","GENIE_SANDBOX",1L,"TEST");
+        assertThat(entries).anyMatch(e -> "SANDBOX_PAYOUTS".equals(e.getBucket()));
+    }
+    @Test void withdrawalCannotExceedAvailableOrUseUnknownFunds() {
+        entries.clear();seedTestFixture(25L,"500");balances.get(25L).setFundingMode("GENIE");
+        assertThatThrownBy(() -> service.withdrawalPosting(25L,"LKR",new BigDecimal("500.01"),7L,"WITHDRAW_RESERVE",null,25L,null))
+                .isInstanceOf(com.jobhub.exception.InsufficientWalletFundsException.class);
+        balances.get(25L).setFundingMode("UNFUNDED");
+        assertThatThrownBy(() -> service.withdrawalPosting(25L,"LKR",new BigDecimal("100"),7L,"WITHDRAW_RESERVE",null,25L,null))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("WALLET_NOT_WITHDRAWABLE");
+        assertThat(entries).hasSize(1);
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("500");
+    }
+    @Test void genieTopupCreditsAvailableOnceFromTheGenieClearingAccount() {
+        entries.clear();seedTestFixture(25L,"1000");balances.get(25L).setFundingMode("GENIE");
+        service.cardTopup(25L,"LKR",new BigDecimal("2500"),40L,"GENIE","tx-40");
+        service.cardTopup(25L,"LKR",new BigDecimal("2500"),40L,"GENIE","tx-40");
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("3500");
+        assertThat(entries).filteredOn(e -> "GENIE_CLEARING".equals(e.getBucket())).singleElement()
+                .satisfies(e -> assertThat(e.getDelta()).isEqualByComparingTo("-2500"));
+        assertThat(ops.get("GATEWAY:40:TOPUP").getPaymentReference()).isEqualTo("tx-40");
+        assertThat(ops.get("GATEWAY:40:TOPUP").getFundingMode()).isEqualTo("GENIE");
+    }
+    @Test void liveTopupCannotJoinSandboxMoneyAndReversalTakesItBack() {
+        entries.clear();seedTestFixture(25L,"1000");balances.get(25L).setFundingMode("GENIE_SANDBOX");
+        assertThatThrownBy(() -> service.cardTopup(25L,"LKR",new BigDecimal("500"),41L,"GENIE","tx-41"))
+                .isInstanceOf(ConflictException.class);
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("1000");
+        service.cardTopup(25L,"LKR",new BigDecimal("500"),42L,"GENIE_SANDBOX","tx-42");
+        assertThat(service.reverseCardTopup(25L,"LKR",new BigDecimal("500"),42L,"GENIE_SANDBOX","tx-42")).isTrue();
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("1000");
+        assertThat(service.reverseCardTopup(25L,"LKR",new BigDecimal("500"),42L,"GENIE_SANDBOX","tx-42")).isTrue();
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("1000");
+    }
+    @Test void reversalOfSpentTopupFreezesTheWallet() {
+        entries.clear();seedTestFixture(25L,"0");balances.get(25L).setFundingMode("GENIE");
+        service.cardTopup(25L,"LKR",new BigDecimal("800"),43L,"GENIE","tx-43");
+        service.withdrawalPosting(25L,"LKR",new BigDecimal("500"),44L,"WITHDRAW_RESERVE",null,25L,null);
+        assertThat(service.reverseCardTopup(25L,"LKR",new BigDecimal("800"),43L,"GENIE","tx-43")).isFalse();
+        assertThat(balances.get(25L).getStatus()).isEqualTo("FROZEN");
+        assertThat(balances.get(25L).getAvailableBalance()).isEqualByComparingTo("300");
+    }
     @Test void mockFundsCannotMixWithExistingBalances() {
         org.springframework.test.util.ReflectionTestUtils.setField(service,"paymentProvider","MOCK");
         assertThatThrownBy(() -> service.gatewayMovement(25L,"LKR",BigDecimal.TEN,1L,"TOPUP")).hasMessageContaining("cannot be mixed");

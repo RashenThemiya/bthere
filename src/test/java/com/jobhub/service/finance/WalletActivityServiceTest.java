@@ -102,7 +102,7 @@ class WalletActivityServiceTest {
         bank.setType("BANK_ACCOUNT"); bank.setDisplayLabel("Commercial Bank of Ceylon •••• 4567"); bank.setStatus("VERIFIED");
         when(instruments.findAllByMethodIdIn(any())).thenReturn(List.of(bank));
         var summary = new com.jobhub.dto.customer.BankAccountApi.Summary(3L, "7056", "Commercial Bank of Ceylon", 40L, "012",
-                "Kollupitiya", "Madu Perera", "•••• 4567", "LKR", 1L, "VERIFIED", null, null, null);
+                "Kollupitiya", "Madu Perera", "•••• 4567", "LKR", 1L, "VERIFIED", null, null, null, true);
         when(bankAccounts.methods(List.of(bank))).thenReturn(List.of(new com.jobhub.dto.customer.GatewayApi.Method(
                 77L, "BANK_ACCOUNT", bank.getDisplayLabel(), null, "VERIFIED", true, summary)));
 

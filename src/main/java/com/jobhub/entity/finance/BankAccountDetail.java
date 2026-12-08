@@ -41,4 +41,9 @@ public class BankAccountDetail extends AuditedEntity {
     private Instant reviewedAt;
     @Column(length = 500)
     private String rejectionReason;
+    /** Private storage key of the passbook first page or bank statement the user uploaded as proof. */
+    @Column(length = 255)
+    private String proofDocumentKey;
+    @Column(length = 50)
+    private String proofContentType;
 }

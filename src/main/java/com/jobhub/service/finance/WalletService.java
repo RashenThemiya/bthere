@@ -170,6 +170,93 @@ public class WalletService {
         post(op,postings);
     }
 
+    /**
+     * Ledger effect of a withdrawal paid by bank transfer (see WithdrawalService), for real or mock wallet money.
+     * WITHDRAW_RESERVE moves the amount from AVAILABLE to RESERVED and returns the wallet's funding mode;
+     * WITHDRAW_SUCCESS (money sent) moves it from RESERVED to the payout account of {@code fundingMode};
+     * WITHDRAW_RELEASE (rejected) moves it back to AVAILABLE. Keys are GATEWAY:{intentId}:{effect}, so wallet
+     * activity shows them on the withdrawal's intent row; repeating an effect does nothing.
+     */
+    @Transactional
+    public String withdrawalPosting(Long userId, String currency, BigDecimal amount, Long intentId, String effect,
+                                    String fundingMode, Long actorId, String reference) {
+        currency(currency); amount = money(amount, currency);
+        String key = "GATEWAY:" + intentId + ":" + effect;
+        var previous = operations.findByOperationKey(key);
+        if (previous.isPresent()) return previous.get().getFundingMode();
+        lockUsers(List.of(userId));
+        var wallet = lockedWallet(userId, currency);
+        String mode = "WITHDRAW_RESERVE".equals(effect) ? wallet.getFundingMode() : fundingMode;
+        if ("WITHDRAW_RESERVE".equals(effect) && bucket(wallet, "AVAILABLE").compareTo(amount) < 0)
+            throw new InsufficientWalletFundsException(currency, amount, bucket(wallet, "AVAILABLE"));
+        if (!FundingModes.in(FundingModes.CARD_OR_MOCK, mode))
+            throw new ConflictException("This wallet balance cannot be withdrawn yet; contact support", "WALLET_NOT_WITHDRAWABLE");
+        List<Posting> postings = switch (effect) {
+            case "WITHDRAW_RESERVE" -> List.of(new Posting(wallet, "AVAILABLE", amount.negate()), new Posting(wallet, "RESERVED", amount));
+            case "WITHDRAW_SUCCESS" -> List.of(new Posting(wallet, "RESERVED", amount.negate()),
+                    new Posting(null, FundingModes.payoutAccount(mode), amount));
+            case "WITHDRAW_RELEASE" -> List.of(new Posting(wallet, "RESERVED", amount.negate()), new Posting(wallet, "AVAILABLE", amount));
+            default -> throw new IllegalArgumentException("Unknown withdrawal ledger effect");
+        };
+        var op = new WalletOperation(); op.setOperationKey(key); op.setType(effect); op.setOwnerUserId(userId);
+        op.setCurrencyCode(currency); op.setAmount(amount); op.setActorUserId(actorId); op.setStatus("PENDING");
+        op.setFundingMode(mode); op.setPaymentReference(reference);
+        op = operations.save(op);
+        post(op, postings);
+        return mode;
+    }
+
+    /**
+     * A wallet top-up paid by card (Genie), after the payment was read back from the gateway: the gateway's clearing
+     * account pays the wallet's AVAILABLE bucket. Key GATEWAY:{intentId}:TOPUP, so it shows on the intent's activity
+     * row; repeating it does nothing. Fails (and posts nothing) when the wallet is frozen or holds money of another
+     * environment, for example sandbox money in a live top-up.
+     */
+    @Transactional
+    public void cardTopup(Long userId, String currency, BigDecimal amount, Long intentId, String fundingMode, String reference) {
+        currency = currency(currency); amount = money(amount, currency);
+        if (!FundingModes.card(fundingMode)) throw new IllegalArgumentException("Not a card funding mode: " + fundingMode);
+        String key = "GATEWAY:" + intentId + ":TOPUP";
+        if (operations.findByOperationKey(key).isPresent()) return;
+        lockUsers(List.of(userId));
+        var wallet = lockedWallet(userId, currency);
+        var op = new WalletOperation(); op.setOperationKey(key); op.setType("TOPUP"); op.setOwnerUserId(userId);
+        op.setCurrencyCode(currency); op.setAmount(amount); op.setActorUserId(userId); op.setStatus("PENDING");
+        op.setFundingMode(fundingMode); op.setPaymentReference(reference);
+        op = operations.save(op);
+        post(op, List.of(new Posting(null, FundingModes.clearingAccount(fundingMode), amount.negate()),
+                new Posting(wallet, "AVAILABLE", amount)));
+    }
+
+    /**
+     * Genie reversed (voided) a top-up that was already credited. Takes the amount back from AVAILABLE when it is
+     * still there and returns true; otherwise freezes the wallet for finance review and returns false.
+     */
+    @Transactional
+    public boolean reverseCardTopup(Long userId, String currency, BigDecimal amount, Long intentId, String fundingMode, String reference) {
+        currency = currency(currency); amount = money(amount, currency);
+        String key = "GATEWAY:" + intentId + ":TOPUP_REFUND";
+        if (operations.findByOperationKey(key).isPresent()) return true;
+        if (operations.findByOperationKey("GATEWAY:" + intentId + ":TOPUP").isEmpty()) return true;
+        lockUsers(List.of(userId));
+        var wallet = lockedWallet(userId, currency);
+        if (!"ACTIVE".equals(wallet.getStatus()) || bucket(wallet, "AVAILABLE").compareTo(amount) < 0) {
+            if (!"FROZEN".equals(wallet.getStatus())) {
+                String old = wallet.getStatus(); wallet.setStatus("FROZEN"); wallets.save(wallet);
+                audit.record(null, "CARD_TOPUP_REVERSAL_REVIEW", "WALLET", wallet.getWalletId(),
+                        Map.of("status", old), Map.of("status", "FROZEN", "intentId", intentId));
+            }
+            return false;
+        }
+        var op = new WalletOperation(); op.setOperationKey(key); op.setType("TOPUP_REFUND"); op.setOwnerUserId(userId);
+        op.setCurrencyCode(currency); op.setAmount(amount); op.setActorUserId(null); op.setStatus("PENDING");
+        op.setFundingMode(fundingMode); op.setPaymentReference(reference);
+        op = operations.save(op);
+        post(op, List.of(new Posting(wallet, "AVAILABLE", amount.negate()),
+                new Posting(null, FundingModes.clearingAccount(fundingMode), amount)));
+        return true;
+    }
+
     @Transactional
     public Operation releaseCancelledBooking(Long actorId, Long jobId) {
         requireLegacyBooking(jobId);

@@ -11,7 +11,6 @@ import com.jobhub.entity.market.Market;
 import com.jobhub.exception.ConflictException;
 import com.jobhub.exception.InvalidFieldsException;
 import com.jobhub.exception.ResourceNotFoundException;
-import com.jobhub.payments.MockPaymentGateway;
 import com.jobhub.repository.auth.UserRepository;
 import com.jobhub.repository.finance.*;
 import com.jobhub.repository.market.MarketRepository;
@@ -43,6 +42,7 @@ class BankAccountServiceTest {
     @Mock UserRepository users;
     @Mock GatewayIntentRepository intents;
     @Mock AuditService audit;
+    @Mock com.jobhub.service.upload.S3PrivateDocumentService documents;
     BankAccountCipher cipher = new BankAccountCipher("", Base64.getEncoder().encodeToString(new byte[32]));
     BankAccountService service;
     Map<Long, PaymentInstrument> savedMethods = new HashMap<>();
@@ -50,10 +50,16 @@ class BankAccountServiceTest {
     Bank commercial;
     BankBranch kollupitiya;
 
+    static String proof(long userId) { return "customers/" + userId + "/documents/passbook-1.jpg"; }
+
     @BeforeEach
     void setUp() {
         service = new BankAccountService(instruments, details, banks, branches, markets, users, intents, cipher,
-                new MockPaymentGateway(), audit);
+                audit, documents);
+        when(documents.inspectCustomerFile(anyLong(), anyString()))
+                .thenReturn(new com.jobhub.service.upload.S3PrivateDocumentService.CustomerFile("image/jpeg", 2048L));
+        when(documents.adminViewUrl(anyString())).thenAnswer(i -> new com.jobhub.dto.upload.PresignedUrlResponse(
+                i.getArgument(0), "https://signed.example/proof", java.time.Instant.parse("2026-12-08T10:10:00Z")));
         Market lk = new Market(); lk.setMarketId(1L); lk.setCountryCode("LK"); lk.setDefaultCurrency("LKR"); lk.setStatus("ACTIVE");
         when(markets.findById(1L)).thenReturn(Optional.of(lk));
         commercial = bank(3L, "7056", "Commercial Bank of Ceylon", "ACTIVE");
@@ -83,7 +89,7 @@ class BankAccountServiceTest {
 
     @Test
     void registersPendingAccountWithEncryptedNumberAndMaskedSummary() {
-        var method = service.register(USER, new Register(1L, "  Madu   Perera ", 3L, 40L, "8001 234-567"));
+        var method = service.register(USER, new Register(1L, "  Madu   Perera ", 3L, 40L, "8001 234-567", proof(USER)));
 
         assertThat(method.type()).isEqualTo("BANK_ACCOUNT");
         assertThat(method.status()).isEqualTo("PENDING_VERIFICATION");
@@ -111,23 +117,23 @@ class BankAccountServiceTest {
 
     @Test
     void reportsEveryInvalidFieldWithoutEchoingTheNumber() {
-        var error = catchThrowableOfType(() -> service.register(USER, new Register(1L, "M4du", 3L, null, "12AB-999")),
+        var error = catchThrowableOfType(() -> service.register(USER, new Register(1L, "M4du", 3L, null, "12AB-999", proof(USER))),
                 InvalidFieldsException.class);
         assertThat(error.getCode()).isEqualTo("BANK_ACCOUNT_INVALID");
         assertThat(error.getErrors()).containsOnlyKeys("accountHolderName", "branchId", "accountNumber");
         assertThat(error.getErrors().get("accountNumber")).isEqualTo("Account number must contain digits only")
                 .doesNotContain("12AB");
 
-        var length = catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", 3L, 40L, "123")),
+        var length = catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", 3L, 40L, "123", proof(USER))),
                 InvalidFieldsException.class);
         assertThat(length.getErrors().get("accountNumber")).isEqualTo("Account number must be 10-10 digits for Commercial Bank of Ceylon");
 
         BankBranch otherBank = new BankBranch(); otherBank.setBranchId(41L); otherBank.setBankId(9L); otherBank.setStatus("ACTIVE");
         when(branches.findById(41L)).thenReturn(Optional.of(otherBank));
-        assertThat(catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", 3L, 41L, "8001234567")),
+        assertThat(catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", 3L, 41L, "8001234567", proof(USER))),
                 InvalidFieldsException.class).getErrors()).containsOnlyKeys("branchId");
 
-        assertThat(catchThrowableOfType(() -> service.register(USER, new Register(null, "", null, null, "")),
+        assertThat(catchThrowableOfType(() -> service.register(USER, new Register(null, "", null, null, "", proof(USER))),
                 InvalidFieldsException.class).getErrors()).containsOnlyKeys("marketId", "bankId", "accountHolderName", "accountNumber");
         verifyNoInteractions(details);
     }
@@ -135,29 +141,29 @@ class BankAccountServiceTest {
     @Test
     void disabledOrForeignBankIsNotSupported() {
         commercial.setStatus("DISABLED");
-        var error = catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", 3L, 40L, "8001234567")),
+        var error = catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", 3L, 40L, "8001234567", proof(USER))),
                 InvalidFieldsException.class);
         assertThat(error.getCode()).isEqualTo("BANK_NOT_SUPPORTED");
         assertThat(error.getErrors()).containsOnlyKeys("bankId");
         commercial.setStatus("ACTIVE"); commercial.setCountryCode("IN");
-        assertThat(catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", 3L, 40L, "8001234567")),
+        assertThat(catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", 3L, 40L, "8001234567", proof(USER))),
                 InvalidFieldsException.class).getCode()).isEqualTo("BANK_NOT_SUPPORTED");
     }
 
     @Test
     void oneAccountPerUserDuplicatesAreBlockedAndRejectedAccountIsReplacedInPlace() {
-        var first = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567"));
+        var first = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(USER)));
         when(instruments.findByUserIdAndProviderAndType(USER, "BANK_TRANSFER", "BANK_ACCOUNT"))
                 .thenAnswer(i -> Optional.ofNullable(savedMethods.get(first.methodId())));
-        assertThatThrownBy(() -> service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234999")))
+        assertThatThrownBy(() -> service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234999", proof(USER))))
                 .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("BANK_ACCOUNT_ALREADY_EXISTS");
 
         when(details.existsForOtherUser(eq(cipher.fingerprint("LK", "7056", "8001234567")), eq(26L), any())).thenReturn(true);
-        assertThatThrownBy(() -> service.register(26L, new Register(1L, "Someone Else", 3L, 40L, "8001234567")))
+        assertThatThrownBy(() -> service.register(26L, new Register(1L, "Someone Else", 3L, 40L, "8001234567", proof(26L))))
                 .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("BANK_ACCOUNT_DUPLICATE");
 
         service.reject(ADMIN, first.methodId(), new Reject("Name does not match the bank book"));
-        var again = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234999"));
+        var again = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234999", proof(USER)));
         assertThat(again.methodId()).isEqualTo(first.methodId());
         assertThat(again.status()).isEqualTo("PENDING_VERIFICATION");
         assertThat(again.bankAccount().rejectionReason()).isNull();
@@ -166,12 +172,15 @@ class BankAccountServiceTest {
 
     @Test
     void financeReviewVerifiesOrRejectsOnlyPendingAccountsAndAuditsFullNumberReads() {
-        var method = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567"));
+        var method = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(USER)));
         when(details.findAllByAccountNumberFingerprint(any())).thenReturn(List.of(savedDetails.get(method.methodId())));
 
         var detail = service.detail(ADMIN, method.methodId());
         assertThat(detail.accountNumber()).isEqualTo("8001234567");
         assertThat(detail.otherRegistrations()).isEmpty();
+        assertThat(detail.proof().contentType()).isEqualTo("image/jpeg");
+        assertThat(detail.proof().url()).isEqualTo("https://signed.example/proof");
+        assertThat(detail.bankAccount().proofUploaded()).isTrue();
         verify(audit).record(eq(ADMIN), eq("BANK_ACCOUNT_VIEWED"), any(), eq(method.methodId()), any(), any());
 
         assertThatThrownBy(() -> service.reject(ADMIN, method.methodId(), new Reject("no")))
@@ -193,8 +202,34 @@ class BankAccountServiceTest {
     }
 
     @Test
+    void proofMustBeTheUsersOwnPdfOrImageAndIsNeededToVerify() {
+        var missing = catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", null)),
+                InvalidFieldsException.class);
+        assertThat(missing.getErrors()).containsOnlyKeys("proofDocumentKey");
+        assertThat(catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(26L))),
+                InvalidFieldsException.class).getErrors()).containsOnlyKeys("proofDocumentKey");
+        when(documents.inspectCustomerFile(USER, "customers/25/documents/statement.pdf"))
+                .thenReturn(new com.jobhub.service.upload.S3PrivateDocumentService.CustomerFile("text/plain", 10L));
+        assertThat(catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567",
+                "customers/25/documents/statement.pdf")), InvalidFieldsException.class).getErrors()).containsOnlyKeys("proofDocumentKey");
+        when(documents.inspectProviderFile(USER, "providers/25/documents/gone.png"))
+                .thenThrow(new IllegalArgumentException("Uploaded file does not exist"));
+        assertThat(catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567",
+                "providers/25/documents/gone.png")), InvalidFieldsException.class).getErrors().get("proofDocumentKey"))
+                .contains("not found");
+        verify(instruments, never()).save(any());
+
+        var method = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(USER)));
+        assertThat(savedDetails.get(method.methodId()).getProofDocumentKey()).isEqualTo(proof(USER));
+        savedDetails.get(method.methodId()).setProofDocumentKey(null); // an account added before proof was required
+        assertThatThrownBy(() -> service.verify(ADMIN, method.methodId()))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("BANK_ACCOUNT_PROOF_MISSING");
+        assertThat(service.detail(ADMIN, method.methodId()).proof()).isNull();
+    }
+
+    @Test
     void withdrawalNeedsVerifiedAccountInTheSameCurrency() {
-        var method = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567"));
+        var method = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(USER)));
         var row = savedMethods.get(method.methodId());
         assertThatThrownBy(() -> service.requireWithdrawable(row, "LKR"))
                 .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("BANK_ACCOUNT_NOT_VERIFIED");
@@ -218,7 +253,8 @@ class BankAccountServiceTest {
         assertThat(form.countryCode()).isEqualTo("LK");
         assertThat(form.currencyCode()).isEqualTo("LKR");
         assertThat(form.banks()).extracting(b -> b.code()).containsExactly("7056", "7719");
-        assertThat(form.fields()).extracting(f -> f.field()).containsExactly("accountHolderName", "bankId", "branchId", "accountNumber");
+        assertThat(form.fields()).extracting(f -> f.field()).containsExactly("accountHolderName", "bankId", "branchId", "accountNumber",
+                "proofDocumentKey");
         assertThatThrownBy(() -> service.form(2L)).isInstanceOf(ResourceNotFoundException.class);
     }
 

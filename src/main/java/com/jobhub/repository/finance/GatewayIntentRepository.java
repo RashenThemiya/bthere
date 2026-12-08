@@ -10,4 +10,8 @@ public interface GatewayIntentRepository extends JpaRepository<GatewayIntent,Lon
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from GatewayIntent i where i.intentId=:id and i.userId=:userId")
     Optional<GatewayIntent> lockOwned(@Param("id") Long id,@Param("userId") Long userId);
+    Optional<GatewayIntent> findFirstByProviderAndExternalId(String provider,String externalId);
+    @Query("select i.intentId from GatewayIntent i where i.provider=:provider and i.status='PENDING' and i.expiresAt<:before order by i.intentId")
+    List<Long> findPendingExpiredBefore(@Param("provider") String provider,@Param("before") java.time.Instant before,
+                                        org.springframework.data.domain.Pageable page);
 }

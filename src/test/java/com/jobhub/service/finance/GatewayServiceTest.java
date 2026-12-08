@@ -31,7 +31,7 @@ class GatewayServiceTest {
     GatewayService service;
     Map<Long,GatewayIntent> state=new HashMap<>();
     @BeforeEach void setup() {
-        service=new GatewayService(new MockPaymentGateway(),intents,methods,users,customers,jobs,wallets,bankAccounts);
+        service=new GatewayService(new MockPaymentGateway(),intents,methods,users,customers,jobs,wallets,bankAccounts,null);
         var user=new User();user.setStatus("ACTIVE");lenient().when(users.lockById(25L)).thenReturn(Optional.of(user));
         lenient().when(intents.findByUserIdAndProviderAndRequestKey(eq(25L),eq("MOCK"),anyString()))
                 .thenAnswer(i -> state.values().stream().filter(v -> i.getArgument(2).equals(v.getRequestKey())).findFirst());
@@ -59,18 +59,10 @@ class GatewayServiceTest {
         assertThatThrownBy(() -> service.get(26L,first.intentId())).isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> service.simulate(26L,first.intentId(),"SUCCESS")).isInstanceOf(ResourceNotFoundException.class);
     }
-    @Test void withdrawalReservesAndFailedPayoutReleasesExactlyOnce() {
-        var method=new PaymentInstrument();method.setUserId(25L);method.setProvider("MOCK");method.setType("BANK_ACCOUNT");method.setStatus("VERIFIED_MOCK");
-        when(methods.findById(5L)).thenReturn(Optional.of(method));
-        var first=service.startWallet(25L,"LKR",BigDecimal.TEN,5L,"WITHDRAWAL","withdraw1");
-        verify(wallets).gatewayMovement(25L,"LKR",new BigDecimal("10.00"),first.intentId(),"WITHDRAW_RESERVE");
-        service.simulate(25L,first.intentId(),"FAILURE");service.simulate(25L,first.intentId(),"FAILURE");
-        verify(wallets,times(1)).gatewayMovement(25L,"LKR",new BigDecimal("10.00"),first.intentId(),"WITHDRAW_RELEASE");
-    }
-    @Test void withdrawalNeedsOwnedVerifiedBankMethod() {
-        assertThatThrownBy(() -> service.startWallet(25L,"LKR",BigDecimal.TEN,null,"WITHDRAWAL","k")).isInstanceOf(IllegalArgumentException.class);
-        var other=new PaymentInstrument();other.setUserId(26L);when(methods.findById(5L)).thenReturn(Optional.of(other));
-        assertThatThrownBy(() -> service.startWallet(25L,"LKR",BigDecimal.TEN,5L,"WITHDRAWAL","k")).isInstanceOf(ResourceNotFoundException.class);
+    @Test void withdrawalsNoLongerGoThroughTheCardGateway() {
+        assertThatThrownBy(() -> service.startWallet(25L,"LKR",BigDecimal.TEN,5L,"WITHDRAWAL","k")).isInstanceOf(IllegalArgumentException.class);
+        verify(wallets,never()).gatewayMovement(anyLong(),anyString(),any(),anyLong(),anyString());
+        assertThat(service.settings().capabilities().withdrawals()).isTrue();
     }
     @Test void successfulTopupCanBeRefundedOnlyOnce() {
         var first=service.startWallet(25L,"LKR",BigDecimal.TEN,null,"TOPUP","k");
@@ -131,16 +123,6 @@ class GatewayServiceTest {
         when(methods.findById(9L)).thenReturn(Optional.of(real));
         assertThat(service.method(25L,9L)).isEqualTo(summary);
         assertThatThrownBy(() -> service.method(26L,9L)).isInstanceOf(ResourceNotFoundException.class);
-
-        doThrow(new ConflictException("This bank account is not verified yet","BANK_ACCOUNT_NOT_VERIFIED"))
-                .when(bankAccounts).requireWithdrawable(real,"LKR");
-        assertThatThrownBy(() -> service.startWallet(25L,"LKR",BigDecimal.TEN,9L,"WITHDRAWAL","w1"))
-                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("BANK_ACCOUNT_NOT_VERIFIED");
-        verify(wallets,never()).gatewayMovement(anyLong(),anyString(),any(),anyLong(),anyString());
-
-        doNothing().when(bankAccounts).requireWithdrawable(real,"LKR");
-        var intent=service.startWallet(25L,"LKR",BigDecimal.TEN,9L,"WITHDRAWAL","w2");
-        verify(wallets).gatewayMovement(25L,"LKR",new BigDecimal("10.00"),intent.intentId(),"WITHDRAW_RESERVE");
 
         when(intents.existsByMethodIdAndStatus(9L,"PENDING")).thenReturn(true);
         assertThatThrownBy(() -> service.remove(25L,9L)).isInstanceOf(ConflictException.class)

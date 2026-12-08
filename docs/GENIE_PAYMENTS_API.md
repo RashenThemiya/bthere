@@ -43,12 +43,13 @@ PAYMENT_RECONCILIATION.
 
 Customers can keep cards so they don't type them every time. Card numbers are still typed only on Genie's page;
 Genie stores the card and we only ever see the brand, last four digits and expiry. Paths begin
-`/api/v1/customers/me` (CUSTOMER role). While Genie is not the selected gateway, the list is empty.
+`/api/v1/customers/me` (CUSTOMER role). Saved cards also work for providers at `/api/v1/me/saved-cards`, and pay
+wallet top-ups: see [WALLET_TOPUPS_API.md](WALLET_TOPUPS_API.md). While Genie is not the selected gateway, the list is empty.
 
 | Call | Result |
 | --- | --- |
 | `GET /saved-cards` | `[{"cardId":"6b17...","brand":"VISA","last4":"1019","expiryMonth":"01","expiryYear":"2039"}]` |
-| `POST /saved-cards` (no body) | Checkout with `launchMode` REDIRECT: open `actionUrl`, the customer enters a card, close at `returnUrl`, then reload the list. Nothing is charged. |
+| `POST /saved-cards` (no body) | Checkout with `launchMode` REDIRECT: open `actionUrl`, the customer enters a card, close at `returnUrl`, then reload the list. Genie's page shows LKR 1.00 (its minimum) for the card check; whether Genie keeps or reverses it is not yet confirmed. |
 | `DELETE /saved-cards/{cardId}` | 204; the card is removed at Genie |
 | `POST /booking-requests/{id}/confirm` with `"saveCard": true` | Normal Genie page; the card is saved after a successful payment |
 | `POST /booking-requests/{id}/confirm-saved-card` `{"cardId":"6b17..."}` | Pays with a saved card (see below) |

@@ -9,6 +9,7 @@ import com.jobhub.payments.GenieBookingCheckout;
 import com.jobhub.repository.auth.UserRepository;
 import com.jobhub.repository.customer.CustomerRepository;
 import com.jobhub.repository.finance.GenieCustomerRepository;
+import com.jobhub.repository.provider.ServiceProviderRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +19,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * A customer's saved cards. Cards and tokens are kept by Genie on the user's Genie customer; this server stores only
+ * A user's saved cards (customers and providers). Cards and tokens are kept by Genie on the user's Genie customer; this server stores only
  * which Genie customer belongs to which user, so a user can see, remove and charge only their own cards.
  */
 @Service
@@ -27,11 +28,14 @@ public class GenieCardService {
     private final GenieCustomerRepository genieCustomers;
     private final UserRepository users;
     private final CustomerRepository customers;
+    private final ServiceProviderRepository providers;
     private final String serverTag;
 
     public GenieCardService(GenieBookingCheckout genie, GenieCustomerRepository genieCustomers, UserRepository users,
-                            CustomerRepository customers, @Value("${app.public-base-url:}") String publicBaseUrl) {
+                            CustomerRepository customers, ServiceProviderRepository providers,
+                            @Value("${app.public-base-url:}") String publicBaseUrl) {
         this.genie = genie; this.genieCustomers = genieCustomers; this.users = users; this.customers = customers;
+        this.providers = providers;
         this.serverTag = tag(publicBaseUrl);
     }
 
@@ -86,9 +90,12 @@ public class GenieCardService {
         found = existing(userId);
         if (found.isPresent()) return found.get();
         var profile = customers.findByUserId(userId).orElse(null);
-        String name = profile == null ? null
-                : ((profile.getFirstName() == null ? "" : profile.getFirstName()) + " "
-                   + (profile.getLastName() == null ? "" : profile.getLastName())).trim();
+        String first = profile == null ? null : profile.getFirstName(), last = profile == null ? null : profile.getLastName();
+        if (profile == null) {
+            var provider = providers == null ? null : providers.findByUserId(userId).orElse(null);
+            if (provider != null) { first = provider.getFirstName(); last = provider.getLastName(); }
+        }
+        String name = ((first == null ? "" : first) + " " + (last == null ? "" : last)).trim();
         if (name == null || name.isBlank()) name = user.getUsername() == null ? "Customer " + userId : user.getUsername();
         // Genie requires an email; customers who signed up by phone get a non-deliverable placeholder.
         String email = user.getEmail() != null && !user.getEmail().isBlank() ? user.getEmail()

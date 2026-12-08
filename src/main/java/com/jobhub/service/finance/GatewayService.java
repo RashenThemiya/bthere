@@ -27,8 +27,19 @@ public class GatewayService {
     private final JobRepository jobs;
     private final WalletService wallets;
     private final BankAccountService bankAccounts;
+    private final com.jobhub.payments.GenieBookingCheckout genie;
 
-    public Settings settings() { return new Settings(gateway.capabilities(),gateway.name(),gateway.isMock()); }
+    /**
+     * Withdrawals are paid by bank transfer (WithdrawalService), so they are on whatever the card gateway is. With
+     * Genie selected and configured, top-ups (GenieTopupService) and saved cards are on too.
+     */
+    public Settings settings() {
+        var c=gateway.capabilities();
+        boolean genieReady=genie!=null && genie.selected() && genie.configured();
+        var caps=c==null?null:new com.jobhub.dto.customer.WalletApi.Capabilities(c.walletLedger(),c.bookingReservations(),
+                c.cardCheckout()||genieReady,c.topups()||genieReady,true,c.cardLinking()||genieReady,c.bankLinking());
+        return new Settings(caps,gateway.name(),gateway.isMock());
+    }
     /** Gateway (e.g. mock) methods first, then the user's real payout bank account, if any. */
     public List<Method> methods(Long userId) {
         var result=new ArrayList<Method>();
@@ -66,7 +77,8 @@ public class GatewayService {
     @Transactional
     public Intent startWallet(Long userId,String currency,BigDecimal amount,Long methodId,String purpose,String key) {
         gateway.requireEnabled();
-        if (!Set.of("TOPUP","WITHDRAWAL").contains(purpose)) throw new IllegalArgumentException("Invalid purpose");
+        // Withdrawals no longer go through the card gateway: see WithdrawalService.
+        if (!"TOPUP".equals(purpose)) throw new IllegalArgumentException("Invalid purpose");
         currency=WalletService.currency(currency);amount=WalletService.money(amount,currency);
         lockUser(userId);wallets.get(userId,currency);
         if ("WITHDRAWAL".equals(purpose)) {
@@ -100,7 +112,9 @@ public class GatewayService {
                 WalletService.money(job.getExpectedAmount(),job.getCurrencyCode()),jobId,null,"CARD_JOB:"+jobId));
     }
     public Intent get(Long userId,Long id) {
-        return response(intents.findById(id).filter(i -> userId.equals(i.getUserId()) && gateway.name().equals(i.getProvider()))
+        return response(intents.findById(id).filter(i -> userId.equals(i.getUserId())
+                        && (gateway.name().equals(i.getProvider()) || WithdrawalService.PROVIDER.equals(i.getProvider())
+                            || GenieTopupService.PROVIDER.equals(i.getProvider())))
                 .orElseThrow(() -> new ResourceNotFoundException("Payment intent not found")));
     }
     @Transactional
@@ -164,9 +178,11 @@ public class GatewayService {
     private Method method(PaymentInstrument m) {
         // Mock cards saved before brand existed are the synthetic Visa 4242.
         String brand=m.getBrand()==null && "CARD".equals(m.getType()) && "VERIFIED_MOCK".equals(m.getStatus())?"VISA":m.getBrand();
-        boolean withdrawable="BANK_ACCOUNT".equals(m.getType()) && "VERIFIED_MOCK".equals(m.getStatus())
-                && gateway.capabilities()!=null && gateway.capabilities().withdrawals();
+        boolean withdrawable="BANK_ACCOUNT".equals(m.getType()) && "VERIFIED_MOCK".equals(m.getStatus()) && gateway.isMock();
         return new Method(m.getMethodId(),m.getType(),m.getDisplayLabel(),brand,m.getStatus(),withdrawable,null);
     }
-    private Intent response(GatewayIntent i) {return new Intent(i.getIntentId(),i.getPurpose(),i.getCurrencyCode(),i.getAmount(),i.getJobId(),i.getMethodId(),i.getStatus());}
+    private Intent response(GatewayIntent i) {
+        return new Intent(i.getIntentId(),i.getPurpose(),i.getCurrencyCode(),i.getAmount(),i.getJobId(),i.getMethodId(),i.getStatus(),
+                i.getProvider(),GenieTopupService.checkout(i,genie==null?null:genie.returnUrl(),false));
+    }
 }

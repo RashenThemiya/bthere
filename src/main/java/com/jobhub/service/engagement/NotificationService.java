@@ -96,6 +96,26 @@ public class NotificationService {
         events.publishEvent(new NotificationEvents.Created(n.getUserId(), audience, view(n)));
     }
 
+    /**
+     * Adds an inbox row that does not come from a booking event (for example a withdrawal paid or rejected by
+     * finance). audience is CUSTOMER or PROVIDER; referenceType/referenceId point at the subject.
+     */
+    @Transactional
+    public void recordAccountNotice(Long userId, String audience, String type, String title, String message,
+                                    String referenceType, Long referenceId) {
+        if (userId == null) return;
+        var n = new Notification();
+        n.setUserId(userId);
+        n.setAudience(PROVIDER.equals(audience) ? PROVIDER : CUSTOMER);
+        n.setNotificationType(type);
+        n.setTitle(title);
+        n.setMessage(message);
+        n.setReferenceType(referenceType);
+        n.setReferenceId(referenceId);
+        notifications.save(n);
+        events.publishEvent(new NotificationEvents.Created(n.getUserId(), n.getAudience(), view(n)));
+    }
+
     @Transactional(readOnly = true)
     public Page<NotificationView> list(Long userId, String audience, boolean unreadOnly, int page, int size) {
         var pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));

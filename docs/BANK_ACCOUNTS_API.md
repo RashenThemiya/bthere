@@ -4,16 +4,20 @@ Lets customers and providers register one **real** payout bank account. A financ
 be used for withdrawals. The full account number is never returned to the app and never written to logs or the
 audit log.
 
-**Status:** implemented and tested locally. **Not deployed.** Real payouts are still not live: the payment gateway is
-`DISABLED` in production, so withdrawals return 503 and `usableForWithdrawals` is `false` even for a verified account.
+**Status:** implemented. A `VERIFIED` account has `usableForWithdrawals: true` on every server: finance pays
+withdrawals by bank transfer (see [WITHDRAWALS_API.md](WITHDRAWALS_API.md)), whichever card gateway is selected.
 
 ## 1. Flow
 
 1. `GET /api/v1/me/bank-account-form?marketId=1`: form rules and the selectable banks.
 2. `GET /api/v1/me/banks/{bankId}/branches?q=colombo`: branch dropdown.
-3. `POST /api/v1/me/payment-methods/bank-accounts`: submit. The response is `201` with status `PENDING_VERIFICATION`.
-4. A finance admin reviews and verifies or rejects it (§6). There is no automatic verification.
-5. The app refreshes `GET /api/v1/me/payment-methods` (or `GET /payment-methods/{methodId}`) and shows the status.
+3. Upload proof: `POST /api/v1/uploads/documents` (multipart `file`) with a photo of the **passbook first page** or a
+   **bank statement** showing the account holder name and account number (PDF, JPG, PNG or WebP). Keep the returned `key`.
+4. `POST /api/v1/me/payment-methods/bank-accounts` with the details and `proofDocumentKey`. The response is `201` with
+   status `PENDING_VERIFICATION`.
+5. A finance admin compares the proof with the typed details and the user's name, then verifies or rejects it (§6).
+   There is no automatic verification.
+6. The app refreshes `GET /api/v1/me/payment-methods` (or `GET /payment-methods/{methodId}`) and shows the status.
    - `VERIFIED`: ready. Use it for withdrawals when `usableForWithdrawals` is `true`.
    - `REJECTED`: show `bankAccount.rejectionReason`. Submitting again replaces it in place with the same `methodId`,
      and it goes back to `PENDING_VERIFICATION`.
@@ -96,9 +100,15 @@ Content-Type: application/json
   "accountHolderName": "Madu Perera",
   "bankId": 3,
   "branchId": 40,
-  "accountNumber": "8001 234 567"
+  "accountNumber": "8001 234 567",
+  "proofDocumentKey": "customers/25/documents/7f3c9a2e-4b1d-4e8a-9c55-1d2e3f4a5b6c.jpg"
 }
 ```
+
+`proofDocumentKey` is required: the `key` from `POST /api/v1/uploads/documents`, uploaded by the same user. A missing,
+someone else's or deleted file, or one that is not a PDF or image, returns `400 BANK_ACCOUNT_INVALID` with
+`errors.proofDocumentKey`. Resubmitting after a rejection needs a proof again. `bankAccount.proofUploaded` in responses
+shows whether a proof is on file; the proof itself is never returned to the app.
 
 `201 Created`:
 
@@ -166,6 +176,11 @@ A rejected account (excerpt):
 
 Roles: `SUPER_ADMIN`, `FINANCE_ADMIN`. All actions are audited.
 
+Before verifying, open the proof (`proof.url`, valid 10 minutes) and check that:
+- the name on the passbook or statement matches `accountHolderName` and the user's profile (and NIC for providers);
+- the account number and bank on the proof match the typed ones (`accountNumber`, bank, branch);
+- `otherRegistrations` is empty, or you know why the same account is registered twice.
+
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/v1/admin/bank-accounts?status=PENDING_VERIFICATION&page=0&size=20` | Queue, oldest first. `status`: `PENDING_VERIFICATION` (default), `VERIFIED` or `REJECTED`. Masked. |
@@ -184,7 +199,8 @@ Admin detail example:
                    "branchName": "Kollupitiya", "accountHolderName": "Madu Perera",
                    "maskedAccountNumber": "•••• 4567", "verificationStatus": "PENDING_VERIFICATION" },
   "accountNumber": "8001234567",
-  "otherRegistrations": []
+  "otherRegistrations": [],
+  "proof": {"contentType": "image/jpeg", "url": "https://<private-storage>/...", "expiresAt": "2026-12-08T10:10:00Z"}
 }
 ```
 
@@ -272,6 +288,7 @@ Admin-only errors:
 |---|---|---|
 | 409 | `BANK_ACCOUNT_NOT_PENDING` | Verify when not pending; reject when already rejected |
 | 409 | `BANK_ACCOUNT_DUPLICATE` | Verify while the same account is already verified for another user |
+| 409 | `BANK_ACCOUNT_PROOF_MISSING` | Verify an account added before proof was required: reject it so the user adds it again with proof |
 | 400 | `BANK_ACCOUNT_INVALID` | Reject reason not 3–500 characters (`errors.reason`) |
 | 404 | `BANK_ACCOUNT_NOT_FOUND` | Unknown method, or not a real bank account |
 | 400 | `BANK_CATALOG_INVALID` | Bad bank or branch fields (`errors`) |

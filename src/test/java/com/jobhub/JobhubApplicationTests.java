@@ -64,6 +64,7 @@ class JobhubApplicationTests {
     @MockitoBean private com.jobhub.repository.provider.ProviderOptionAvailabilityRepository providerOptionAvailabilityRepository;
     @MockitoBean private com.jobhub.repository.finance.BankRepository banks;
     @MockitoBean private com.jobhub.repository.finance.GenieCustomerRepository genieCustomers;
+    @MockitoBean private com.jobhub.repository.finance.WalletWithdrawalRepository walletWithdrawals;
     @MockitoBean private com.jobhub.repository.finance.BankBranchRepository bankBranches;
     @MockitoBean private com.jobhub.repository.finance.BankAccountDetailRepository bankAccountDetails;
     @MockitoBean private com.jobhub.repository.engagement.NotificationRepository notifications;
@@ -271,7 +272,8 @@ class JobhubApplicationTests {
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> adminPaymentGatewayController.get())
                     .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
             org.assertj.core.api.Assertions.assertThat(walletController.capabilities().topups()).isFalse();
-            org.assertj.core.api.Assertions.assertThat(walletController.capabilities().withdrawals()).isFalse();
+            // Withdrawals are paid by bank transfer by finance, so they do not depend on the card gateway.
+            org.assertj.core.api.Assertions.assertThat(walletController.capabilities().withdrawals()).isTrue();
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> adminWalletController.approve(null, 1L))
                     .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> walletController.setup(new com.jobhub.security.AuthenticatedUser(25L,"test",null,"ACTIVE",java.util.List.of("CUSTOMER")),"CARD"))

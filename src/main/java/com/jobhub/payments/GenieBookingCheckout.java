@@ -119,10 +119,33 @@ public class GenieBookingCheckout {
      * even when the charge call fails, so the caller can keep the order open and read the real outcome later.
      */
     public SavedCardCharge chargeSavedCard(BookingRequest request, Job job, String genieCustomerId, String tokenId, String payerIp) {
+        return chargeSaved(request.getPaymentOrderId(), "BOOKING-" + request.getRequestId(), bookingCents(job),
+                genieCustomerId, tokenId, payerIp);
+    }
+
+    /**
+     * Hosted payment page for a wallet top-up. With a Genie customer and saveCard, Genie also stores the card once
+     * the payment succeeds. The transaction expires after {@link #CHECKOUT_LIFETIME}.
+     */
+    public Transaction topupCheckout(String localId, String reference, BigDecimal amount, String genieCustomerId, boolean saveCard) {
         requireReady();
-        long cents = bookingCents(job);
-        var created = create(new CreateTransaction(cents, "LKR", request.getPaymentOrderId(), "BOOKING-" + request.getRequestId(),
-                redirectUrl, webhookUrl, expiry(Instant.now()), genieCustomerId, null, null), request.getPaymentOrderId(), cents);
+        long cents = cents(amount);
+        Tokenization tokenize = genieCustomerId != null && saveCard ? Tokenization.SAVE : null;
+        return create(new CreateTransaction(cents, "LKR", localId, reference, redirectUrl, webhookUrl,
+                expiry(Instant.now()), genieCustomerId, tokenize, null), localId, cents);
+    }
+
+    /** Wallet top-up charged to a saved card; same contract as {@link #chargeSavedCard}. */
+    public SavedCardCharge chargeSavedTopup(String localId, String reference, BigDecimal amount, String genieCustomerId,
+                                            String tokenId, String payerIp) {
+        return chargeSaved(localId, reference, cents(amount), genieCustomerId, tokenId, payerIp);
+    }
+
+    private SavedCardCharge chargeSaved(String localId, String reference, long cents, String genieCustomerId,
+                                        String tokenId, String payerIp) {
+        requireReady();
+        var created = create(new CreateTransaction(cents, "LKR", localId, reference,
+                redirectUrl, webhookUrl, expiry(Instant.now()), genieCustomerId, null, null), localId, cents);
         try {
             var charged = client.post().uri(api() + "/public-customers/charge")
                     .header(HttpHeaders.AUTHORIZATION, apiKey).contentType(MediaType.APPLICATION_JSON)
@@ -131,9 +154,16 @@ public class GenieBookingCheckout {
                     .retrieve().body(Transaction.class);
             return new SavedCardCharge(created.id(), charged);
         } catch (RestClientException e) {
-            log.warn("Genie saved-card charge failed for order {}: {}", request.getPaymentOrderId(), e.getMessage());
+            log.warn("Genie saved-card charge failed for order {}: {}", localId, e.getMessage());
             return new SavedCardCharge(created.id(), null);
         }
+    }
+
+    /** Genie amounts are LKR cents. */
+    public static long cents(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) throw new IllegalArgumentException("A positive LKR amount is required");
+        try { return amount.setScale(2, RoundingMode.UNNECESSARY).movePointRight(2).longValueExact(); }
+        catch (ArithmeticException e) { throw new IllegalArgumentException("Amount has too many fractional digits"); }
     }
 
     public String createCustomer(String name, String email, String externalId) {
@@ -199,6 +229,8 @@ public class GenieBookingCheckout {
             throw new IllegalArgumentException("A positive LKR card price is required");
         return job.getExpectedAmount().setScale(2, RoundingMode.UNNECESSARY).movePointRight(2).longValueExact();
     }
+    /** When a checkout created now stops accepting payment. */
+    public static Instant expiresAt(Instant now) { return now.plus(CHECKOUT_LIFETIME); }
     private static void requireId(String id) {
         if (blank(id) || !id.matches("[A-Za-z0-9_-]{1,64}")) throw new IllegalArgumentException("Invalid Genie id");
     }

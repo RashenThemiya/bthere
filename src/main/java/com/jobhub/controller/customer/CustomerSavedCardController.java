@@ -11,10 +11,13 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
-/** Cards saved at Genie Business. Card numbers are entered only on Genie's page, never in the app. */
+/**
+ * Cards saved at Genie Business, for customers (bookings, top-ups) and providers (top-ups). Card numbers are entered
+ * only on Genie's page, never in the app. /api/v1/customers/me/saved-cards is the original path; both work.
+ */
 @RestController @RequiredArgsConstructor @org.springframework.validation.annotation.Validated
-@RequestMapping("/api/v1/customers/me/saved-cards")
-@PreAuthorize("hasRole('CUSTOMER')")
+@RequestMapping({"/api/v1/me/saved-cards", "/api/v1/customers/me/saved-cards"})
+@PreAuthorize("hasAnyRole('CUSTOMER','SERVICE_PROVIDER')")
 public class CustomerSavedCardController {
     private final GenieCardService cards;
 

@@ -22,7 +22,7 @@ class GenieCardServiceTest {
     GenieCustomerRepository rows = mock(GenieCustomerRepository.class);
     UserRepository users = mock(UserRepository.class);
     CustomerRepository customers = mock(CustomerRepository.class);
-    GenieCardService service = new GenieCardService(genie, rows, users, customers, "https://staging-api.bthere.site");
+    GenieCardService service = new GenieCardService(genie, rows, users, customers, mock(com.jobhub.repository.provider.ServiceProviderRepository.class), "https://staging-api.bthere.site");
     GenieCustomer saved;
 
     @BeforeEach void setup() {

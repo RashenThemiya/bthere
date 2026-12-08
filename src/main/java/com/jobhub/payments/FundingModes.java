@@ -41,4 +41,10 @@ public final class FundingModes {
     public static String platformFeeAccount(String mode) {
         return sandboxCard(mode) ? "SANDBOX_PLATFORM_FEE" : MOCK.equals(mode) ? "MOCK_PLATFORM_FEE" : "PLATFORM_FEE";
     }
+    /** System account that receives a paid withdrawal: money that left the company bank account by transfer. */
+    public static String payoutAccount(String mode) {
+        if (MOCK.equals(mode)) return "MOCK_PAYOUTS";
+        if (!card(mode)) throw new IllegalArgumentException("Not a withdrawable funding mode: " + mode);
+        return sandboxCard(mode) ? "SANDBOX_PAYOUTS" : "BANK_PAYOUTS";
+    }
 }
