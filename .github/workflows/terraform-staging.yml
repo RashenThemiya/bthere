@@ -30,9 +30,10 @@ env:
   TF_VAR_enable_schema_migrations: 'true'
   # Needs BOOKING_PUSH_SERVICE_ACCOUNT_JSON in the application secret, or new tasks cannot start.
   TF_VAR_enable_push_notifications: 'true'
-  # Genie Business sandbox checkout; BOOKING_GENIE_API_KEY is in the application secret.
+  # Genie Business LIVE checkout (real cards are charged); BOOKING_GENIE_API_KEY in the application
+  # secret must be the live key. Set genie_sandbox back to 'true' (with the test key) for test cards.
   TF_VAR_enable_genie_payments: 'true'
-  TF_VAR_genie_sandbox: 'true'
+  TF_VAR_genie_sandbox: 'false'
   TF_VAR_hosted_zone_id: ${{ vars.TF_HOSTED_ZONE_ID }}
   TF_VAR_application_secret_arn: ${{ vars.TF_APPLICATION_SECRET_ARN }}
   TF_VAR_google_client_id: ${{ vars.TF_GOOGLE_CLIENT_ID }}
