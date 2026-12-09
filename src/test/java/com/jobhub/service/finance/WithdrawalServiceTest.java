@@ -175,4 +175,15 @@ class WithdrawalServiceTest {
         assertThat(item.accountType()).isEqualTo("PROVIDER");
         assertThatThrownBy(() -> service.queue("DONE", 0, 20)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test void paymasterStatesBlockPayingUntilTheFileIsProcessingAndShowAsProcessingToTheOwner() {
+        var service = service(new UnconfiguredPaymentGateway("GENIE"));
+        long id = service.request(25L, "LKR", new BigDecimal("2000"), 9L, "pm-1").intentId();
+        savedRows.get(id).setStatus("PAYMASTER_GENERATED");
+        assertThat(service.mine(25L, id).status()).isEqualTo("PROCESSING");
+        assertThatThrownBy(() -> service.markPaid(1L, id, new MarkPaid("REF1"))).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> service.reject(1L, id, new Reject("Wrong account"))).isInstanceOf(ConflictException.class);
+        savedRows.get(id).setStatus("PAYMENT_PROCESSING");
+        assertThat(service.markPaid(1L, id, new MarkPaid("REF1")).status()).isEqualTo("PAID");
+    }
 }

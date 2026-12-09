@@ -66,6 +66,9 @@ class JobhubApplicationTests {
     @MockitoBean private com.jobhub.repository.finance.GenieCustomerRepository genieCustomers;
     @MockitoBean private com.jobhub.repository.finance.WalletWithdrawalRepository walletWithdrawals;
     @MockitoBean private com.jobhub.repository.finance.BankBranchRepository bankBranches;
+    @MockitoBean private com.jobhub.repository.finance.PaymasterExportRepository paymasterExports;
+    @MockitoBean private com.jobhub.repository.finance.PaymasterExportFileRepository paymasterExportFiles;
+    @MockitoBean private com.jobhub.repository.finance.PaymasterExportItemRepository paymasterExportItems;
     @MockitoBean private com.jobhub.repository.finance.BankAccountDetailRepository bankAccountDetails;
     @MockitoBean private com.jobhub.repository.engagement.NotificationRepository notifications;
     @MockitoBean private com.jobhub.repository.market.MarketBannerRepository marketBanners;

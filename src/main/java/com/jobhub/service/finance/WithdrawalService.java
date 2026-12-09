@@ -4,6 +4,8 @@ import com.jobhub.dto.customer.GatewayApi.Intent;
 import com.jobhub.dto.customer.GatewayApi.Method;
 import com.jobhub.dto.customer.WithdrawalsApi.*;
 import static com.jobhub.dto.customer.WithdrawalsApi.PAID;
+import static com.jobhub.dto.customer.WithdrawalsApi.PAYMASTER_GENERATED;
+import static com.jobhub.dto.customer.WithdrawalsApi.PAYMENT_PROCESSING;
 import static com.jobhub.dto.customer.WithdrawalsApi.PROCESSING;
 import static com.jobhub.dto.customer.WithdrawalsApi.REJECTED;
 import com.jobhub.entity.finance.GatewayIntent;
@@ -141,13 +143,13 @@ public class WithdrawalService {
 
     // ---------- finance admin ----------
 
-    /** PROCESSING oldest first (the payout queue); PAID and REJECTED newest first. */
+    /** PROCESSING, PAYMASTER_GENERATED and PAYMENT_PROCESSING oldest first (the payout queue); PAID and REJECTED newest first. */
     public Page<AdminItem> queue(String status, int page, int size) {
         String wanted = status == null || status.isBlank() ? PROCESSING : status.trim().toUpperCase(Locale.ROOT);
-        if (!Set.of(PROCESSING, PAID, REJECTED).contains(wanted))
-            throw new IllegalArgumentException("status must be PROCESSING, PAID or REJECTED");
+        if (!Set.of(PROCESSING, PAYMASTER_GENERATED, PAYMENT_PROCESSING, PAID, REJECTED).contains(wanted))
+            throw new IllegalArgumentException("status must be PROCESSING, PAYMASTER_GENERATED, PAYMENT_PROCESSING, PAID or REJECTED");
         checkPage(page, size);
-        var rows = PROCESSING.equals(wanted)
+        var rows = !PAID.equals(wanted) && !REJECTED.equals(wanted)
                 ? withdrawals.findAllByStatusOrderByIntentIdAsc(wanted, PageRequest.of(page, size))
                 : withdrawals.findAllByStatusOrderByIntentIdDesc(wanted, PageRequest.of(page, size));
         var intentsById = intentsOf(rows.getContent());
@@ -170,7 +172,10 @@ public class WithdrawalService {
                 wallet == null ? null : wallet.getStatus());
     }
 
-    /** The money was sent. Repeating it with the same reference returns the same result. */
+    /**
+     * The money was sent. Repeating it with the same reference returns the same result. Allowed from PROCESSING (paid
+     * by hand) or PAYMENT_PROCESSING (its Paymaster file was sent to the bank), not while PAYMASTER_GENERATED.
+     */
     @Transactional
     public AdminItem markPaid(Long adminId, Long withdrawalId, MarkPaid input) {
         String reference = input == null || input.bankReference() == null ? "" : input.bankReference().trim();
@@ -182,13 +187,17 @@ public class WithdrawalService {
         var intent = intentOf(w);
         if (PAID.equals(w.getStatus()) && reference.equals(w.getBankReference()))
             return adminItem(w, intent, methods(List.of(intent)));
-        requireProcessing(w);
+        String before = w.getStatus();
+        if (PAYMASTER_GENERATED.equals(before))
+            throw new ConflictException("Download the Paymaster file and mark it payment processing first",
+                    "PAYMASTER_FILE_NOT_PROCESSING");
+        if (!PAYMENT_PROCESSING.equals(before)) requireProcessing(w);
         wallets.withdrawalPosting(w.getUserId(), intent.getCurrencyCode(), intent.getAmount(), intent.getIntentId(),
                 "WITHDRAW_SUCCESS", w.getFundingMode(), adminId, reference);
         close(adminId, w, intent, PAID, "SUCCEEDED");
         w.setBankReference(reference);
         withdrawals.save(w);
-        audit.record(adminId, "WITHDRAWAL_PAID", "WITHDRAWAL", withdrawalId, Map.of("status", PROCESSING),
+        audit.record(adminId, "WITHDRAWAL_PAID", "WITHDRAWAL", withdrawalId, Map.of("status", before),
                 Map.of("status", PAID, "bankReference", reference, "amount", intent.getAmount()));
         notifications.recordAccountNotice(w.getUserId(), w.getAccountType(), "WITHDRAWAL_PAID", "Withdrawal sent",
                 "We sent " + intent.getCurrencyCode() + " " + format(intent.getAmount())
@@ -279,9 +288,14 @@ public class WithdrawalService {
         return result;
     }
 
+    /** Paymaster states are internal: the owner sees PROCESSING until the withdrawal is paid or rejected. */
+    static String ownerStatus(String status) {
+        return PAYMASTER_GENERATED.equals(status) || PAYMENT_PROCESSING.equals(status) ? PROCESSING : status;
+    }
+
     private View view(WalletWithdrawal w, GatewayIntent i, Map<Long, Method> methods) {
         Method m = i == null ? null : methods.get(i.getMethodId());
-        return new View(w.getIntentId(), w.getStatus(), i == null ? null : money(i.getAmount()),
+        return new View(w.getIntentId(), ownerStatus(w.getStatus()), i == null ? null : money(i.getAmount()),
                 i == null ? null : i.getCurrencyCode(), i == null ? null : i.getMethodId(),
                 m == null ? null : m.displayLabel(), m == null ? null : m.bankAccount(), w.getBankReference(),
                 w.getRejectionReason(), requestedAt(w), w.getProcessedAt());
@@ -294,7 +308,8 @@ public class WithdrawalService {
                 user == null ? null : user.getEmail(), w.getStatus(), i == null ? null : money(i.getAmount()),
                 i == null ? null : i.getCurrencyCode(), w.getFundingMode(), !FundingModes.liveCard(w.getFundingMode()),
                 i == null ? null : i.getMethodId(), m == null ? null : m.displayLabel(), m == null ? null : m.bankAccount(),
-                w.getBankReference(), w.getRejectionReason(), w.getProcessedByUserId(), requestedAt(w), w.getProcessedAt());
+                w.getBankReference(), w.getRejectionReason(), w.getProcessedByUserId(), requestedAt(w), w.getProcessedAt(),
+                w.getPaymasterFileId());
     }
 
     private String name(WalletWithdrawal w) {

@@ -99,7 +99,7 @@ Paths start `/api/v1/admin/withdrawals`. Roles SUPER_ADMIN or FINANCE_ADMIN. Eve
 
 | Call | Result |
 | --- | --- |
-| `GET ?status=PROCESSING&page=0&size=20` | The payout queue, oldest first. `status` PAID or REJECTED lists history, newest first |
+| `GET ?status=PROCESSING&page=0&size=20` | The payout queue, oldest first. Also `PAYMASTER_GENERATED` and `PAYMENT_PROCESSING` (in a Paymaster bank file, see [PAYMASTER_API.md](PAYMASTER_API.md); rows carry `paymasterFileId`). `status` PAID or REJECTED lists history, newest first |
 | `GET /{id}` | One withdrawal with the **full account number** and the user's wallet balance. Audited |
 | `POST /{id}/paid` `{"bankReference": "CEFT 88123"}` | Marks it paid after the transfer. Reference: 1-100 letters, digits, spaces or `. _ / # : -` |
 | `POST /{id}/reject` `{"reason": "Account name does not match"}` | Rejects it (5-500 characters); the money goes back to the wallet |
