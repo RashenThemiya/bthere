@@ -12,4 +12,5 @@ public interface ProviderServiceSkillRepository extends JpaRepository<ProviderSe
     Page<ProviderServiceSkill> findAllByVerificationStatus(String status, Pageable pageable);
     void deleteAllByAssignmentId(Long assignmentId);
     long countByVerificationStatus(String status);
+    java.util.List<com.jobhub.entity.provider.ProviderServiceSkill> findAllByAssignmentIdIn(java.util.Collection<Long> assignmentIds);
 }

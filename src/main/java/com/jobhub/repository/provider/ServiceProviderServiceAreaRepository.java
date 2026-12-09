@@ -20,4 +20,7 @@ public interface ServiceProviderServiceAreaRepository
 
     void deleteAllByAssignmentIdAndOptionIdAndDeliveryMode(
             Long assignmentId, Long optionId, String deliveryMode);
+    /** Distinct (assignmentId, optionId, deliveryMode) that have at least one area (completion summary bulk read). */
+    @org.springframework.data.jpa.repository.Query("select distinct a.assignmentId, a.optionId, a.deliveryMode from ServiceProviderServiceArea a where a.assignmentId in :ids")
+    java.util.List<Object[]> findAreaKeys(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> assignmentIds);
 }

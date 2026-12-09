@@ -18,4 +18,13 @@ public interface ServiceCustomFieldRepository extends JpaRepository<ServiceCusto
     boolean existsByServiceProviderTypeIdAndScopeAndOptionIdAndCodeIgnoreCase(
             Long typeId, String scope, Long optionId, String code);
     long countByScopeAndStatus(String scope, String status);
+    /** Active and inactive fields of the given services plus every field linked to the given options, with option links loaded. */
+    @org.springframework.data.jpa.repository.Query("""
+            select distinct f from ServiceCustomField f left join fetch f.optionIds
+            where f.serviceProviderTypeId in :typeIds or f.optionId in :optionIds
+               or f.fieldId in (select g.fieldId from ServiceCustomField g join g.optionIds i where i in :optionIds)
+            """)
+    java.util.List<com.jobhub.entity.provider.ServiceCustomField> findForCompletion(@org.springframework.data.repository.query.Param("typeIds") java.util.Collection<Long> typeIds, @org.springframework.data.repository.query.Param("optionIds") java.util.Collection<Long> optionIds);
+    @org.springframework.data.jpa.repository.Query("select f.fieldId from ServiceCustomField f where f.fieldId in :ids and f.valueSource = 'PROVIDER_PROFILE'")
+    java.util.List<Long> findProfileBackedIds(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> fieldIds);
 }

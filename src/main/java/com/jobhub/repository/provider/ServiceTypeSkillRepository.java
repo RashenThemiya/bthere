@@ -12,4 +12,5 @@ public interface ServiceTypeSkillRepository extends JpaRepository<ServiceTypeSki
     );
 
     void deleteAllByServiceProviderTypeId(Long serviceProviderTypeId);
+    java.util.List<com.jobhub.entity.provider.ServiceTypeSkill> findAllByServiceProviderTypeIdIn(java.util.Collection<Long> serviceProviderTypeIds);
 }

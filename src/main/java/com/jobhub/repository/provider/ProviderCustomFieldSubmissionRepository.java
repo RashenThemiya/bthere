@@ -38,4 +38,5 @@ public interface ProviderCustomFieldSubmissionRepository
                   where f.fieldId = s.fieldId and f.valueSource = 'PROVIDER_PROFILE')
             """)
     long countByVerificationStatus(@org.springframework.data.repository.query.Param("status") String status);
+    java.util.List<com.jobhub.entity.provider.ProviderCustomFieldSubmission> findAllByProviderIdOrderByUpdatedAtDesc(Long providerId);
 }

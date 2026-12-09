@@ -386,6 +386,8 @@ GET /api/v1/providers/me/completion
 
 The response contains the overall percentage, next step, and per-service
 document, skill, certificate, education, verification, and activation state.
+Each service also carries a setup state and per-option completion: see
+[PROVIDER_COMPLETION_SUMMARY_API.md](PROVIDER_COMPLETION_SUMMARY_API.md).
 
 ### Document upload metadata controls
 

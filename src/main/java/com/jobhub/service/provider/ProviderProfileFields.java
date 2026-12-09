@@ -55,11 +55,19 @@ public class ProviderProfileFields {
     public Resolved resolve(Long providerId, ServiceCustomField field) {
         if (field.isRequiresApproval()) return new Resolved(null, "INVALID");
         ServiceProvider provider = providers.findById(providerId).orElse(null);
+        Long marketId = provider != null && "marketId".equals(field.getProfileField())
+                ? markets.findByServiceProviderIdAndStatus(providerId, "ACTIVE").map(m -> m.getMarketId()).orElse(null)
+                : null;
+        return resolve(provider, marketId, field);
+    }
+
+    /** Same rules as {@link #resolve(Long, ServiceCustomField)} for an already loaded provider and active market id. */
+    public static Resolved resolve(ServiceProvider provider, Long activeMarketId, ServiceCustomField field) {
+        if (field.isRequiresApproval()) return new Resolved(null, "INVALID");
         JsonNode value = provider == null ? null : read(provider, field.getProfileField(),
                 LocalDate.now(ZoneId.of("Asia/Colombo")));
         if (provider != null && "marketId".equals(field.getProfileField())) {
-            value = markets.findByServiceProviderIdAndStatus(providerId, "ACTIVE")
-                    .map(m -> m.getMarketId() == null ? null : LongNode.valueOf(m.getMarketId())).orElse(null);
+            value = activeMarketId == null ? null : LongNode.valueOf(activeMarketId);
         }
         if (value == null) return new Resolved(null, "MISSING");
         if (!TYPES.getOrDefault(field.getProfileField(), Set.of()).contains(field.getFieldType())) {

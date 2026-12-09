@@ -22,4 +22,5 @@ public interface ProviderServiceOptionRepository extends JpaRepository<ProviderS
     // Also used by read-only discovery. Booking capacity is serialized with provider locks.
     Optional<ProviderServiceOption> findByAssignmentIdAndOptionId(Long assignmentId, Long optionId);
     long countByVerificationStatus(String status);
+    java.util.List<com.jobhub.entity.provider.ProviderServiceOption> findAllByAssignmentIdIn(java.util.Collection<Long> assignmentIds);
 }

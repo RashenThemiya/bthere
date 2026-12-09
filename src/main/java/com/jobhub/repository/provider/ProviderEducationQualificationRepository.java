@@ -11,4 +11,5 @@ public interface ProviderEducationQualificationRepository extends JpaRepository<
     List<ProviderEducationQualification> findAllByVerificationStatusOrderByCreatedAtAsc(String status);
     Page<ProviderEducationQualification> findAllByVerificationStatus(String status, Pageable pageable);
     long countByVerificationStatus(String status);
+    java.util.List<com.jobhub.entity.provider.ProviderEducationQualification> findAllByAssignmentIdInOrderByCreatedAtDesc(java.util.Collection<Long> assignmentIds);
 }

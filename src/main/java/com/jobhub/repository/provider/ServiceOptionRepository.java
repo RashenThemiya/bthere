@@ -35,4 +35,11 @@ public interface ServiceOptionRepository extends JpaRepository<ServiceOption, Lo
     long countBySchedulingModel(String schedulingModel);
     long countByBookingMode(String bookingMode);
     long countByFulfillmentModel(String fulfillmentModel);
+    /** optionId, configuration service type, status, locationEnabled (completion summary bulk read). */
+    @org.springframework.data.jpa.repository.Query("select o.optionId, o.serviceProviderTypeId, o.status, o.locationEnabled from ServiceOption o where o.optionId in :ids")
+    java.util.List<Object[]> findCompletionRows(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> optionIds);
+    @org.springframework.data.jpa.repository.Query("select o.optionId, l.serviceProviderTypeId, l.status from ServiceOption o join o.serviceTypes l where o.optionId in :ids")
+    java.util.List<Object[]> findServiceLinks(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> optionIds);
+    @org.springframework.data.jpa.repository.Query("select o.optionId, m from ServiceOption o join o.deliveryModes m where o.optionId in :ids")
+    java.util.List<Object[]> findDeliveryModes(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> optionIds);
 }

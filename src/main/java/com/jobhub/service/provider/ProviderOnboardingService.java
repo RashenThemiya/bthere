@@ -24,7 +24,7 @@ public class ProviderOnboardingService {
     private final ServiceProviderMarketRepository marketRepository;
     private final ServiceProviderTypeAssignmentRepository assignmentRepository;
     private final ServiceProviderTypeRepository typeRepository;
-    private final ProviderServiceApprovalService approvalService;
+    private final ProviderCompletionCalculator calculator;
 
     @Transactional(readOnly = true)
     public ProviderOnboardingResponse get(Long userId) {
@@ -33,30 +33,20 @@ public class ProviderOnboardingService {
             return new ProviderOnboardingResponse(false, false, false, false,
                     0, "COMPLETE_PROFILE", List.of());
         }
-        boolean marketSelected = marketRepository.findByServiceProviderIdAndStatus(
-                provider.getServiceProviderId(), "ACTIVE").isPresent();
+        var market = marketRepository.findByServiceProviderIdAndStatus(provider.getServiceProviderId(), "ACTIVE");
+        boolean marketSelected = market.isPresent();
+        Long activeMarketId = market.map(m -> m.getMarketId()).orElse(null);
         List<ServiceProviderTypeAssignment> assignments = assignmentRepository
                 .findAllByServiceProviderId(provider.getServiceProviderId());
         Map<Long, ServiceProviderType> types = new HashMap<>();
         typeRepository.findAllById(assignments.stream()
                         .map(ServiceProviderTypeAssignment::getServiceProviderTypeId).toList())
                 .forEach(type -> types.put(type.getServiceProviderTypeId(), type));
+        Map<Long, String> names = new HashMap<>();
+        types.forEach((id, type) -> names.put(id, type.getName()));
 
-        List<ProviderOnboardingResponse.ServiceProgress> progress = assignments.stream()
-                .map(item -> new ProviderOnboardingResponse.ServiceProgress(
-                        item.getAssignmentId(), item.getServiceProviderTypeId(),
-                        types.containsKey(item.getServiceProviderTypeId())
-                                ? types.get(item.getServiceProviderTypeId()).getName() : null,
-                        approvalService.documentsComplete(item),
-                        approvalService.skillsComplete(item),
-                        approvalService.certificatesComplete(item),
-                        approvalService.educationComplete(item),
-                        approvalService.availabilityComplete(item),
-                        approvalService.serviceAreasComplete(item),
-                        approvalService.optionsComplete(item),
-                        approvalService.customRequirementsComplete(item),
-                        item.getVerificationStatus(), item.getStatus()))
-                .toList();
+        List<ProviderOnboardingResponse.ServiceProgress> progress =
+                calculator.calculate(provider, activeMarketId, assignments, types, names);
         boolean serviceSelected = !assignments.isEmpty();
         boolean requirementsEntered = !progress.isEmpty() && progress.stream().allMatch(item ->
                 item.documentsCompleted() && item.skillsCompleted()

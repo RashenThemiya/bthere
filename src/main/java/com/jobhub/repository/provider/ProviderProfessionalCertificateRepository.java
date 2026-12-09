@@ -11,4 +11,5 @@ public interface ProviderProfessionalCertificateRepository extends JpaRepository
     List<ProviderProfessionalCertificate> findAllByVerificationStatusOrderByCreatedAtAsc(String status);
     Page<ProviderProfessionalCertificate> findAllByVerificationStatus(String status, Pageable pageable);
     long countByVerificationStatus(String status);
+    java.util.List<com.jobhub.entity.provider.ProviderProfessionalCertificate> findAllByAssignmentIdInOrderByCreatedAtDesc(java.util.Collection<Long> assignmentIds);
 }
