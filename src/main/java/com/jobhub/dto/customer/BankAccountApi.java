@@ -14,8 +14,17 @@ public final class BankAccountApi {
      * key from POST /api/v1/uploads/documents of a passbook first page or bank statement showing the holder name and
      * account number (PDF, JPG, PNG or WebP); finance checks it before verifying.
      */
+    /**
+     * Either bankId (from the form's banks) or, when the bank is not listed, bankName typed by the user with optional
+     * branchName and swiftCode. Never both.
+     */
     public record Register(Long marketId, String accountHolderName, Long bankId, Long branchId, String accountNumber,
-                           String proofDocumentKey) {}
+                           String proofDocumentKey, String bankName, String branchName, String swiftCode) {
+        public Register(Long marketId, String accountHolderName, Long bankId, Long branchId, String accountNumber,
+                        String proofDocumentKey) {
+            this(marketId, accountHolderName, bankId, branchId, accountNumber, proofDocumentKey, null, null, null);
+        }
+    }
 
     /** A rule the form should enforce; the server enforces the same rule. */
     public record FieldRule(String field, boolean required, Integer minLength, Integer maxLength, String pattern,
@@ -26,8 +35,9 @@ public final class BankAccountApi {
 
     public record BranchOption(Long branchId, String code, String name, String city) {}
 
+    /** manualEntryAllowed: a user whose bank is not in banks (or when banks is empty) can type it instead. */
     public record Form(Long marketId, String countryCode, String currencyCode, List<FieldRule> fields,
-                       List<BankOption> banks) {}
+                       List<BankOption> banks, boolean manualEntryAllowed) {}
 
     /**
      * Masked summary on a BANK_ACCOUNT payment method. verificationStatus: PENDING_VERIFICATION, VERIFIED or REJECTED.
@@ -36,7 +46,8 @@ public final class BankAccountApi {
     public record Summary(Long bankId, String bankCode, String bankName, Long branchId, String branchCode,
                           String branchName, String accountHolderName, String maskedAccountNumber,
                           String currencyCode, Long marketId, String verificationStatus, String rejectionReason,
-                          Instant submittedAt, Instant reviewedAt, boolean proofUploaded) {}
+                          Instant submittedAt, Instant reviewedAt, boolean proofUploaded, boolean manualEntry,
+                          String swiftCode) {}
 
     // ---------- admin ----------
 
@@ -54,16 +65,31 @@ public final class BankAccountApi {
     /** 10-minute link to the uploaded passbook page or statement; null for accounts added before proof was required. */
     public record Proof(String contentType, String url, Instant expiresAt) {}
 
+    /** swiftCode: optional bank-level SWIFT/BIC (8 or 11); an empty string clears it. */
     public record BankInput(String countryCode, String code, String name, String status, Boolean branchRequired,
-                            Integer accountNumberMinLength, Integer accountNumberMaxLength, Integer displayOrder) {}
+                            Integer accountNumberMinLength, Integer accountNumberMaxLength, Integer displayOrder,
+                            String swiftCode) {
+        public BankInput(String countryCode, String code, String name, String status, Boolean branchRequired,
+                         Integer accountNumberMinLength, Integer accountNumberMaxLength, Integer displayOrder) {
+            this(countryCode, code, name, status, branchRequired, accountNumberMinLength, accountNumberMaxLength, displayOrder, null);
+        }
+    }
 
     public record BankView(Long bankId, String countryCode, String code, String name, String status,
                            boolean branchRequired, int accountNumberMinLength, int accountNumberMaxLength,
-                           Integer displayOrder, long activeBranches) {}
+                           Integer displayOrder, long activeBranches, String swiftCode) {}
 
-    public record BranchInput(String code, String name, String city, String status) {}
+    /** swiftCode: optional SWIFT/BIC (8 or 11 letters or digits); an empty string clears it. */
+    public record BranchInput(String code, String name, String city, String status, String swiftCode) {
+        public BranchInput(String code, String name, String city, String status) { this(code, name, city, status, null); }
+    }
 
-    public record BranchView(Long branchId, Long bankId, String code, String name, String city, String status) {}
+    public record BranchView(Long branchId, Long bankId, String code, String name, String city, String status,
+                             String swiftCode) {}
 
     public record ImportResult(int created, int updated, int unchanged) {}
+
+    /** Whole-catalog import: bank and branch counts. */
+    public record CatalogImportResult(int banksCreated, int banksUpdated, int banksUnchanged, int branchesCreated,
+                                      int branchesUpdated, int branchesUnchanged) {}
 }

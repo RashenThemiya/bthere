@@ -116,6 +116,38 @@ class BankAccountServiceTest {
     }
 
     @Test
+    void unlistedBankCanBeTypedWithOptionalBranchAndSwift() {
+        var method = service.register(USER, new Register(1L, "Madu Perera", null, null, "GB29 NWBK 6016 1331 9268 19",
+                proof(USER), "  Nations   Trust Bank ", "Colombo Main", "nwbkgb2l"));
+
+        assertThat(method.status()).isEqualTo("PENDING_VERIFICATION");
+        assertThat(method.displayLabel()).isEqualTo("Nations Trust Bank •••• 6819");
+        var summary = method.bankAccount();
+        assertThat(summary.manualEntry()).isTrue();
+        assertThat(summary.bankId()).isNull();
+        assertThat(summary.bankName()).isEqualTo("Nations Trust Bank");
+        assertThat(summary.branchName()).isEqualTo("Colombo Main");
+        assertThat(summary.swiftCode()).isEqualTo("NWBKGB2L");
+        var stored = savedDetails.get(method.methodId());
+        assertThat(stored.getBankId()).isNull();
+        assertThat(cipher.decrypt(USER, stored.getAccountNumberCiphertext())).isEqualTo("GB29NWBK60161331926819");
+        assertThat(stored.getAccountNumberFingerprint()).isEqualTo(cipher.fingerprint("LK", "SWIFT:NWBKGB", "GB29NWBK60161331926819"));
+    }
+
+    @Test
+    void typedBankIsValidatedAndCannotBeMixedWithBankId() {
+        var none = catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", null, null, "8001234567", proof(USER))),
+                InvalidFieldsException.class);
+        assertThat(none.getErrors()).containsOnlyKeys("bankId");
+        var bad = catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", null, 40L, "12", proof(USER),
+                "X", null, "BAD")), InvalidFieldsException.class);
+        assertThat(bad.getErrors()).containsOnlyKeys("bankName", "swiftCode", "branchId", "accountNumber");
+        var both = catchThrowableOfType(() -> service.register(USER, new Register(1L, "Madu", 3L, 40L, "8001234567", proof(USER),
+                "Other Bank", null, null)), InvalidFieldsException.class);
+        assertThat(both.getErrors()).containsKey("bankName");
+    }
+
+    @Test
     void reportsEveryInvalidFieldWithoutEchoingTheNumber() {
         var error = catchThrowableOfType(() -> service.register(USER, new Register(1L, "M4du", 3L, null, "12AB-999", proof(USER))),
                 InvalidFieldsException.class);
@@ -253,8 +285,9 @@ class BankAccountServiceTest {
         assertThat(form.countryCode()).isEqualTo("LK");
         assertThat(form.currencyCode()).isEqualTo("LKR");
         assertThat(form.banks()).extracting(b -> b.code()).containsExactly("7056", "7719");
-        assertThat(form.fields()).extracting(f -> f.field()).containsExactly("accountHolderName", "bankId", "branchId", "accountNumber",
-                "proofDocumentKey");
+        assertThat(form.fields()).extracting(f -> f.field()).containsExactly("accountHolderName", "bankId", "bankName", "branchName",
+                "swiftCode", "branchId", "accountNumber", "proofDocumentKey");
+        assertThat(form.manualEntryAllowed()).isTrue();
         assertThatThrownBy(() -> service.form(2L)).isInstanceOf(ResourceNotFoundException.class);
     }
 

@@ -105,6 +105,30 @@ Content-Type: application/json
 }
 ```
 
+**Bank not listed (any country):** leave out `bankId` and `branchId` and type the bank instead. The form response has
+`manualEntryAllowed: true`; show a "My bank is not listed" choice under the bank dropdown, and always when `banks` is
+empty.
+
+```json
+{
+  "marketId": 1,
+  "accountHolderName": "Madu Perera",
+  "bankName": "Nations Trust Bank",
+  "branchName": "Colombo Main",
+  "swiftCode": "NTBCLKLX",
+  "accountNumber": "100 2003 4567",
+  "proofDocumentKey": "customers/25/documents/7f3c9a2e-4b1d-4e8a-9c55-1d2e3f4a5b6c.jpg"
+}
+```
+
+- `bankName` 2–100 characters (required this way); `branchName` up to 150 and `swiftCode` (8 or 11) are optional.
+- `accountNumber`: 4–34 letters or digits after removing spaces and `-` (IBANs allowed). No per-bank length check.
+- Sending both `bankId` and `bankName`, or `branchId` with `bankName`, returns `400 BANK_ACCOUNT_INVALID`.
+- The response `bankAccount` has `bankId: null`, the typed `bankName` / `branchName`, `swiftCode`, and
+  `manualEntry: true`. Finance checks the typed bank against the proof before verifying, like any account.
+- Duplicate detection uses the SWIFT bank part when given, else the normalised bank name, with the account number.
+- Every `bankAccount` summary now also has `manualEntry` and `swiftCode` (the branch's, else the bank's, for listed banks).
+
 `proofDocumentKey` is required: the `key` from `POST /api/v1/uploads/documents`, uploaded by the same user. A missing,
 someone else's or deleted file, or one that is not a PDF or image, returns `400 BANK_ACCOUNT_INVALID` with
 `errors.proofDocumentKey`. Resubmitting after a rejection needs a proof again. `bankAccount.proofUploaded` in responses
@@ -216,8 +240,9 @@ No automatic test deposit exists yet, because there is no payout provider.
 | POST | `/api/v1/admin/banks` | `{"countryCode":"LK","code":"7056","name":"Commercial Bank of Ceylon","status":"ACTIVE","branchRequired":true,"accountNumberMinLength":10,"accountNumberMaxLength":10,"displayOrder":30}`. `status` defaults to `DISABLED`; lengths default to 6–20 (allowed range 4–34). |
 | PUT | `/api/v1/admin/banks/{bankId}` | Same fields; only those sent are changed. `countryCode` and `code` cannot change. |
 | GET | `/api/v1/admin/banks/{bankId}/branches` | All branches |
-| POST | `/api/v1/admin/banks/{bankId}/branches` | `{"code":"012","name":"Kollupitiya","city":"Colombo 03"}`. Starts `ACTIVE`. |
-| PUT | `/api/v1/admin/banks/{bankId}/branches/{branchId}` | `name`, `city`, `status`. `code` cannot change. |
+| POST | `/api/v1/admin/banks/{bankId}/branches` | `{"code":"012","name":"Kollupitiya","city":"Colombo 03","swiftCode":"CCEYLKLX"}`. Starts `ACTIVE`. `swiftCode` optional |
+| PUT | `/api/v1/admin/banks/{bankId}/branches/{branchId}` | `name`, `city`, `status`, `swiftCode` (`""` clears it). `code` cannot change. |
+| POST | `/api/v1/admin/banks/import?countryCode=LK` | Whole bank sheet: `Content-Type: text/csv`, header required (below) |
 | POST | `/api/v1/admin/banks/{bankId}/branches/import` | `Content-Type: text/csv`, rows `code,name[,city]`, optional header |
 
 CSV import:
@@ -234,6 +259,35 @@ code,name,city
   `{"line 3": "Duplicate code 012 in this file"}`.
 - At most 5000 rows per file.
 - Result: `{"created": 140, "updated": 3, "unchanged": 0}`.
+
+Branch views include `swiftCode` (SWIFT/BIC, 8 or 11 letters or digits, stored upper case; `null` when none).
+
+Whole bank sheet import (banks and branches, any country):
+
+```csv
+country,bankName,bankCode,bankActive,branchName,branchCode,swiftCode,branchActive
+LK,Commercial Bank of Ceylon,7056,TRUE,Kollupitiya,012,CCEYLKLX,TRUE
+LK,Commercial Bank of Ceylon,7056,TRUE,Galle Fort,101,,FALSE
+IN,State Bank of India,SBIN,TRUE,Mumbai Main,SBIN0000300,SBININBB104,TRUE
+DE,Deutsche Bank,DEUT,TRUE,,,DEUTDEFF,
+```
+
+- The header row is required; column order is free. Only `bankName`, `bankCode` and `bankActive` are required
+  columns. `country` (or `countryCode`) is the 2-letter country of the
+  bank on each row; when the column is missing or a cell is empty, the `countryCode` parameter is used (default `LK`).
+  `city` is an optional extra column. Header names ignore
+  case, spaces and underscores.
+- A row with empty `branchName` and `branchCode` lists a bank **without branches** (most of Europe, the US); its
+  `swiftCode` is the bank's SWIFT. A new bank listed only this way gets `branchRequired = false`, so users pick just
+  the bank. A new bank with branch rows gets `branchRequired = true`. Existing banks keep their setting.
+- Bank and branch codes: 1–20 letters or digits (e.g. LK `7056`/`012`, India IFSC `SBIN0000300`, UK sort code).
+- Empty `branchActive` means `TRUE`.
+- `bankActive` / `branchActive`: `TRUE`/`FALSE`, `YES`/`NO`, `1`/`0` or `ACTIVE`/`DISABLED`.
+- Banks are matched by `country` + `bankCode` and branches by `country` + `bankCode` + `branchCode`. New ones are created
+  (new banks get account-number lengths 6–20), changed ones are updated, and anything not in the file is left as it is.
+- Every row of one bank must repeat the same `bankName` and `bankActive`.
+- Any bad row rejects the whole file with `400 BANK_IMPORT_INVALID`; a missing column is reported under `header`.
+- Result: `{"banksCreated":1,"banksUpdated":0,"banksUnchanged":19,"branchesCreated":140,"branchesUpdated":0,"branchesUnchanged":0}`.
 
 **Seeded data:** on first start, 20 Sri Lankan banks (CBSL/LankaClear codes such as `7010` Bank of Ceylon and
 `7056` Commercial Bank) are created as `DISABLED`, with no branches. Users see no banks until finance completes these

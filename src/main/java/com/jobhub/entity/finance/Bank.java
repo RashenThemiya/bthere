@@ -14,8 +14,11 @@ public class Bank extends AuditedEntity {
     private Long bankId;
     @Column(length = 2, nullable = false)
     private String countryCode;
-    @Column(length = 10, nullable = false)
+    @Column(length = 20, nullable = false)
     private String code;
+    /** Bank-level SWIFT/BIC (8 or 11); branches can have their own. */
+    @Column(length = 11)
+    private String swiftCode;
     @Column(length = 100, nullable = false)
     private String name;
     @Column(length = 20, nullable = false)

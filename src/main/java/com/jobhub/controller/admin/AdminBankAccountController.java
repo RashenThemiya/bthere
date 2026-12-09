@@ -66,6 +66,16 @@ public class AdminBankAccountController {
         return catalog.importBranches(user.id(), bankId, csv);
     }
 
+    /**
+     * Whole bank catalog from the bank sheet saved as CSV: header bankName,bankCode,bankActive,branchName,branchCode,
+     * swiftCode,branchActive (optional city). Creates or updates banks and branches of countryCode (default LK).
+     */
+    @PostMapping(value = "/banks/import", consumes = {"text/csv", "text/plain"})
+    public CatalogImportResult importCatalog(@AuthenticationPrincipal AuthenticatedUser user,
+                                             @RequestParam(required = false) String countryCode, @RequestBody String csv) {
+        return catalog.importCatalog(user.id(), countryCode, csv);
+    }
+
     // ---------- verification ----------
 
     @GetMapping("/bank-accounts")

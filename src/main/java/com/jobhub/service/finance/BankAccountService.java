@@ -46,6 +46,10 @@ public class BankAccountService {
     static final String HOLDER_PATTERN = "^[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*$";
     private static final Pattern HOLDER = Pattern.compile(HOLDER_PATTERN);
     private static final Pattern DIGITS = Pattern.compile("\\d+");
+    /** Typed (unlisted) bank: letters and digits, so IBANs work too. */
+    private static final Pattern MANUAL_ACCOUNT = Pattern.compile("[A-Z0-9]{4,34}");
+    private static final Pattern SWIFT = Pattern.compile("[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?");
+    static final int BANK_NAME_MAX = 100, BRANCH_NAME_MAX = 150;
     static final String INVALID = "BANK_ACCOUNT_INVALID";
 
     private final PaymentInstrumentRepository instruments;
@@ -75,15 +79,19 @@ public class BankAccountService {
         List<FieldRule> fields = List.of(
                 new FieldRule("accountHolderName", true, HOLDER_MIN, HOLDER_MAX, HOLDER_PATTERN,
                         "Name exactly as on the bank account. Letters, spaces, . ' - only"),
-                new FieldRule("bankId", true, null, null, null, "One of banks[].bankId"),
+                new FieldRule("bankId", false, null, null, null, "One of banks[].bankId. Leave out and send bankName when the bank is not listed"),
+                new FieldRule("bankName", false, 2, BANK_NAME_MAX, null, "Only when the bank is not listed: the bank's name"),
+                new FieldRule("branchName", false, null, BRANCH_NAME_MAX, null, "Only with bankName: the branch, if the bank has branches"),
+                new FieldRule("swiftCode", false, 8, 11, "^[A-Za-z]{6}[A-Za-z0-9]{2}([A-Za-z0-9]{3})?$", "Only with bankName: SWIFT/BIC, optional"),
                 new FieldRule("branchId", false, null, null, null,
                         "Required when the selected bank has branchRequired = true; from GET /banks/{bankId}/branches"),
                 new FieldRule("accountNumber", true, null, null, "^[0-9 -]+$",
-                        "Digits only after removing spaces and '-'; length per bank (banks[].accountNumberMinLength..MaxLength)"),
+                        "Digits only after removing spaces and '-'; length per bank (banks[].accountNumberMinLength..MaxLength). "
+                                + "With bankName: 4-34 letters or digits (IBAN allowed)"),
                 new FieldRule("proofDocumentKey", true, null, null, null,
                         "Photo of the passbook first page or a bank statement showing the name and account number. "
                                 + "Upload it with POST /api/v1/uploads/documents (PDF, JPG, PNG or WebP) and send the returned key"));
-        return new Form(market.getMarketId(), market.getCountryCode(), currency, fields, options);
+        return new Form(market.getMarketId(), market.getCountryCode(), currency, fields, options, true);
     }
 
     public List<BranchOption> branches(Long bankId, String query) {
@@ -118,8 +126,24 @@ public class BankAccountService {
             }
         }
         Bank bank = null;
-        if (input.bankId() == null) {
-            errors.put("bankId", "Select a bank");
+        boolean manual = input.bankId() == null;
+        String manualBank = null, manualBranch = null, manualSwift = null;
+        if (manual) {
+            manualBank = clean(input.bankName());
+            manualBranch = clean(input.branchName());
+            manualSwift = clean(input.swiftCode());
+            if (manualBank == null) errors.put("bankId", "Select a bank, or type its name if it is not listed");
+            else if (manualBank.length() < 2 || manualBank.length() > BANK_NAME_MAX)
+                errors.put("bankName", "Bank name must be 2-" + BANK_NAME_MAX + " characters");
+            if (manualBranch != null && manualBranch.length() > BRANCH_NAME_MAX)
+                errors.put("branchName", "Branch name must be at most " + BRANCH_NAME_MAX + " characters");
+            if (manualSwift != null) {
+                manualSwift = manualSwift.replace(" ", "").toUpperCase(Locale.ROOT);
+                if (!SWIFT.matcher(manualSwift).matches()) errors.put("swiftCode", "SWIFT code must be 8 or 11 letters or digits");
+            }
+            if (input.branchId() != null) errors.put("branchId", "Send branchName instead of branchId for a bank that is not listed");
+        } else if (input.bankName() != null && !input.bankName().isBlank()) {
+            errors.put("bankName", "Send either bankId or bankName, not both");
         } else if (market != null) {
             String country = market.getCountryCode();
             bank = banks.findById(input.bankId())
@@ -131,7 +155,7 @@ public class BankAccountService {
         }
         String holder = holderName(input.accountHolderName(), errors);
         BankBranch branch = bank == null ? null : branch(bank, input.branchId(), errors);
-        String accountNumber = accountNumber(input.accountNumber(), bank, errors);
+        String accountNumber = manual ? manualAccountNumber(input.accountNumber(), errors) : accountNumber(input.accountNumber(), bank, errors);
         ProofFile proof = proof(userId, input.proofDocumentKey(), errors);
         if (!errors.isEmpty()) throw invalid(errors);
 
@@ -141,7 +165,11 @@ public class BankAccountService {
             throw new ConflictException("You already have a bank account. Remove it before adding another one",
                     "BANK_ACCOUNT_ALREADY_EXISTS");
         }
-        String fingerprint = cipher.fingerprint(market.getCountryCode(), bank.getCode(), accountNumber);
+        // A typed bank is identified by its SWIFT bank part, else its normalised name.
+        String bankKey = !manual ? bank.getCode() : manualSwift != null ? "SWIFT:" + manualSwift.substring(0, 6)
+                : "NAME:" + manualBank.toUpperCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+        String fingerprint = cipher.fingerprint(market.getCountryCode(), bankKey, accountNumber);
+        String bankLabel = manual ? manualBank : bank.getName();
         if (details.existsForOtherUser(fingerprint, userId, ACTIVE_REGISTRATIONS)) {
             throw new ConflictException("This bank account cannot be added. Contact support if it belongs to you",
                     "BANK_ACCOUNT_DUPLICATE");
@@ -153,7 +181,7 @@ public class BankAccountService {
         method.setProvider(PROVIDER);
         method.setType(TYPE);
         method.setBrand(null);
-        method.setDisplayLabel(label(bank.getName(), last4));
+        method.setDisplayLabel(label(bankLabel, last4));
         method.setStatus(PENDING);
         method = instruments.save(method);
         BankAccountDetail detail = details.findById(method.getMethodId()).orElseGet(BankAccountDetail::new);
@@ -161,7 +189,10 @@ public class BankAccountService {
         detail.setMarketId(market.getMarketId());
         detail.setCountryCode(market.getCountryCode());
         detail.setCurrencyCode(currency);
-        detail.setBankId(bank.getBankId());
+        detail.setBankId(manual ? null : bank.getBankId());
+        detail.setManualBankName(manualBank);
+        detail.setManualBranchName(manualBranch);
+        detail.setManualSwiftCode(manualSwift);
         detail.setBranchId(branch == null ? null : branch.getBranchId());
         detail.setAccountHolderName(holder);
         detail.setAccountNumberCiphertext(cipher.encrypt(userId, accountNumber));
@@ -175,7 +206,7 @@ public class BankAccountService {
         detail.setProofContentType(proof.contentType());
         details.save(detail);
         audit.record(userId, existing == null ? "BANK_ACCOUNT_SUBMITTED" : "BANK_ACCOUNT_RESUBMITTED",
-                "PAYMENT_INSTRUMENT", method.getMethodId(), null, safe(detail, bank));
+                "PAYMENT_INSTRUMENT", method.getMethodId(), null, safe(detail, bankKey));
         return methods(List.of(method)).get(0);
     }
 
@@ -305,21 +336,27 @@ public class BankAccountService {
 
     private Map<Long, Summary> summaries(List<BankAccountDetail> list, Map<Long, PaymentInstrument> methods) {
         if (list.isEmpty()) return Map.of();
-        Map<Long, Bank> bankById = byId(banks.findAllById(list.stream().map(BankAccountDetail::getBankId).distinct().toList()),
+        Map<Long, Bank> bankById = byId(banks.findAllById(list.stream().map(BankAccountDetail::getBankId)
+                        .filter(Objects::nonNull).distinct().toList()),
                 Bank::getBankId);
         Map<Long, BankBranch> branchById = byId(branches.findAllById(list.stream().map(BankAccountDetail::getBranchId)
                 .filter(Objects::nonNull).distinct().toList()), BankBranch::getBranchId);
         Map<Long, Summary> result = new HashMap<>();
         for (BankAccountDetail d : list) {
-            Bank bank = bankById.get(d.getBankId());
+            Bank bank = d.getBankId() == null ? null : bankById.get(d.getBankId());
+            boolean manualEntry = d.getBankId() == null;
             BankBranch branch = d.getBranchId() == null ? null : branchById.get(d.getBranchId());
             PaymentInstrument m = methods.get(d.getMethodId());
             String status = m == null ? null : m.getStatus();
             result.put(d.getMethodId(), new Summary(d.getBankId(), bank == null ? null : bank.getCode(),
-                    bank == null ? null : bank.getName(), d.getBranchId(), branch == null ? null : branch.getCode(),
-                    branch == null ? null : branch.getName(), d.getAccountHolderName(), mask(d.getAccountNumberLast4()),
+                    manualEntry ? d.getManualBankName() : bank == null ? null : bank.getName(), d.getBranchId(),
+                    branch == null ? null : branch.getCode(),
+                    manualEntry ? d.getManualBranchName() : branch == null ? null : branch.getName(),
+                    d.getAccountHolderName(), mask(d.getAccountNumberLast4()),
                     d.getCurrencyCode(), d.getMarketId(), status, REJECTED.equals(status) ? d.getRejectionReason() : null,
-                    d.getSubmittedAt(), d.getReviewedAt(), d.getProofDocumentKey() != null));
+                    d.getSubmittedAt(), d.getReviewedAt(), d.getProofDocumentKey() != null, manualEntry,
+                    manualEntry ? d.getManualSwiftCode() : branch != null && branch.getSwiftCode() != null ? branch.getSwiftCode()
+                            : bank == null ? null : bank.getSwiftCode()));
         }
         return result;
     }
@@ -383,9 +420,10 @@ public class BankAccountService {
     }
 
     /** Audit payload without the account number. */
-    private static Map<String, Object> safe(BankAccountDetail d, Bank bank) {
+    private static Map<String, Object> safe(BankAccountDetail d, String bankKey) {
         Map<String, Object> value = new LinkedHashMap<>();
-        value.put("bankCode", bank.getCode());
+        value.put("bankCode", bankKey);
+        if (d.getManualBankName() != null) value.put("manualBankName", d.getManualBankName());
         value.put("branchId", d.getBranchId());
         value.put("accountNumberLast4", d.getAccountNumberLast4());
         value.put("marketId", d.getMarketId());
@@ -428,6 +466,20 @@ public class BankAccountService {
             errors.put("accountNumber", "Account number is too short");
         }
         return digits;
+    }
+
+    /** Account of a typed (unlisted) bank: letters and digits after removing spaces and '-'. Never echoes it. */
+    private static String manualAccountNumber(String raw, Map<String, String> errors) {
+        String value = raw == null ? "" : raw.replace(" ", "").replace("-", "").toUpperCase(Locale.ROOT);
+        if (value.isEmpty()) errors.put("accountNumber", "Enter the account number");
+        else if (!MANUAL_ACCOUNT.matcher(value).matches())
+            errors.put("accountNumber", "Account number must be 4-34 letters or digits");
+        return value;
+    }
+
+    private static String clean(String raw) {
+        String value = raw == null ? "" : raw.trim().replaceAll("\\s+", " ");
+        return value.isEmpty() ? null : value;
     }
 
     private Market market(Long marketId) {

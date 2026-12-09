@@ -24,8 +24,14 @@ public class BankAccountDetail extends AuditedEntity {
     private String countryCode;
     @Column(length = 3, nullable = false)
     private String currencyCode;
-    @Column(nullable = false)
+    /** Catalog bank; null when the user typed a bank that is not listed (manualBankName). */
     private Long bankId;
+    @Column(length = 100)
+    private String manualBankName;
+    @Column(length = 150)
+    private String manualBranchName;
+    @Column(length = 11)
+    private String manualSwiftCode;
     private Long branchId;
     @Column(length = 100, nullable = false)
     private String accountHolderName;

@@ -14,12 +14,15 @@ public class BankBranch extends AuditedEntity {
     private Long branchId;
     @Column(nullable = false)
     private Long bankId;
-    @Column(length = 10, nullable = false)
+    @Column(length = 20, nullable = false)
     private String code;
     @Column(length = 150, nullable = false)
     private String name;
     @Column(length = 100)
     private String city;
+    /** SWIFT/BIC, 8 or 11 characters; null when the branch has none. */
+    @Column(length = 11)
+    private String swiftCode;
     @Column(length = 20, nullable = false)
     private String status;
 }
