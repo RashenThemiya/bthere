@@ -47,7 +47,16 @@ public final class BankAccountApi {
                           String branchName, String accountHolderName, String maskedAccountNumber,
                           String currencyCode, Long marketId, String verificationStatus, String rejectionReason,
                           Instant submittedAt, Instant reviewedAt, boolean proofUploaded, boolean manualEntry,
-                          String swiftCode) {}
+                          String swiftCode) {
+        public Summary(Long bankId, String bankCode, String bankName, Long branchId, String branchCode, String branchName,
+                       String accountHolderName, String maskedAccountNumber, String currencyCode, Long marketId,
+                       String verificationStatus, String rejectionReason, Instant submittedAt, Instant reviewedAt,
+                       boolean proofUploaded) {
+            this(bankId, bankCode, bankName, branchId, branchCode, branchName, accountHolderName, maskedAccountNumber,
+                    currencyCode, marketId, verificationStatus, rejectionReason, submittedAt, reviewedAt, proofUploaded,
+                    false, null);
+        }
+    }
 
     // ---------- admin ----------
 
