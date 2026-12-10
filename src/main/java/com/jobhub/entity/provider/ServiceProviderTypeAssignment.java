@@ -35,5 +35,9 @@ public class ServiceProviderTypeAssignment extends AuditedEntity {
     private Long emergencyOverrideBy;
     private java.time.LocalDateTime emergencyOverrideAt;
     private java.time.LocalDateTime emergencyOverrideExpiresAt;
+    /** Bumped only by a native compare-and-update in the repository; JPA never writes it, so stale entities cannot undo a bump. */
+    @Column(name = "submission_revision", nullable = false, insertable = false, updatable = false,
+            columnDefinition = "bigint not null default 0")
+    private long submissionRevision;
 }
 

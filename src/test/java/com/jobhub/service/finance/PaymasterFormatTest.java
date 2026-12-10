@@ -15,11 +15,11 @@ class PaymasterFormatTest {
 
     @Test void intrabankLineHasSixFieldsAndDomesticEleven() {
         var intra = new Transfer(1L, true, "8220021514", new BigDecimal("236092.25"), null, "A SILVA", "WD1");
-        var dom = new Transfer(2L, false, "100153706409", new BigDecimal("219525.6"), "BSAMLKLX001", "C D Silva", "WD2");
+        var dom = new Transfer(2L, false, "100153706409", new BigDecimal("219525.6"), "BSAMLKLX001", "C.D. de-Silva", "WD2");
         assertThat(PaymasterFormat.line(intra, texts)).isEqualTo(
                 "8220021514|236,092.25|BTHERE PAYOUT|BTHERE WITHDRAWAL|784001|CONSULTANCY FEES LEGAL CHARGES AND SALARIES");
         assertThat(PaymasterFormat.line(dom, texts)).isEqualTo(
-                "100153706409|219,525.60|BSAMLKLX001|BTHERE PAYOUT|BTHERE WITHDRAWAL|C D SILVA|WD2|784001|"
+                "100153706409|219,525.60|BSAMLKLX001|BTHERE PAYOUT|BTHERE WITHDRAWAL|C D DE SILVA|WD2|784001|"
                         + "CONSULTANCY FEES LEGAL CHARGES AND SALARIES|NRM|SHA");
     }
 
@@ -43,6 +43,13 @@ class PaymasterFormatTest {
         assertThat(parts.get(2)).hasSize(1);
         assertThatThrownBy(() -> PaymasterFormat.split(List.of(new BigDecimal("10000000.01")), id, max))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test void beneficiaryNameKeepsOnlyLettersDigitsAndSingleSpaces() {
+        assertThat(PaymasterFormat.beneficiaryName("P.K.L.S.Dayananda")).isEqualTo("P K L S DAYANANDA");
+        assertThat(PaymasterFormat.beneficiaryName("R. M. J. M. Rathnayaka")).isEqualTo("R M J M RATHNAYAKA");
+        assertThat(PaymasterFormat.beneficiaryName(" O'Neil ")).isEqualTo("O NEIL");
+        assertThat(PaymasterFormat.beneficiaryName("...")).isEmpty();
     }
 
     @Test void fileNameAndSafeText() {

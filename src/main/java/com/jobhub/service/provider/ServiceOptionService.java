@@ -149,6 +149,7 @@ public class ServiceOptionService {
     public List<ProviderServiceOptionResponse> replaceProviderOptions(
             Long userId, Long assignmentId, UpdateProviderOptionsRequest request) {
         ServiceProviderTypeAssignment assignment = ownedAssignment(userId, assignmentId);
+        RegistrationEditGuard.requireAssignmentEditable(assignment);
         ServiceProviderType type = requireType(assignment.getServiceProviderTypeId());
         Set<Long> ids = new LinkedHashSet<>(request.optionIds());
         if (ids.size() != request.optionIds().size()) {
@@ -171,6 +172,9 @@ public class ServiceOptionService {
         Map<Long, ProviderServiceOption> existing = new HashMap<>();
         providerOptionRepository.findAllByAssignmentId(assignmentId)
                 .forEach(item -> existing.put(item.getOptionId(), item));
+        // Removing and re-adding a restricted option would reset it to PENDING, so restricted rows must stay.
+        RegistrationEditGuard.requireOptionsEditable(assignment, existing.values().stream()
+                .filter(item -> !ids.contains(item.getOptionId())).toList());
         existing.values().stream().filter(item -> !ids.contains(item.getOptionId()))
                 .forEach(providerOptionRepository::delete);
         for (Long id : ids) {
@@ -241,7 +245,7 @@ public class ServiceOptionService {
     @Transactional
     public List<String> replaceLanguages(
             Long userId, Long assignmentId, UpdateProviderLanguagesRequest request) {
-        ownedAssignment(userId, assignmentId);
+        RegistrationEditGuard.requireAssignmentEditable(ownedAssignment(userId, assignmentId));
         Set<String> languages = new TreeSet<>();
         request.languages().forEach(value -> languages.add(value.trim().toUpperCase(Locale.ROOT)));
         if (!LANGUAGES.containsAll(languages)) {

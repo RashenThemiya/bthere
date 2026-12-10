@@ -1,0 +1,113 @@
+{
+  "_note": "Both fields apply to Care Ride (option 4). Field 5 is owned by Ride (2), field 7 by Caregiver (1). Distinct fieldIds and codes: two separate required, review-required answers.",
+  "fields": [
+    {
+      "fieldId": 5,
+      "serviceTypeId": 2,
+      "optionId": 4,
+      "optionIds": [
+        4
+      ],
+      "scope": "PROVIDER_REQUIREMENT",
+      "reuseScope": "ASSIGNMENT",
+      "code": "RIDE_CARE_VEHICLE_TYPE",
+      "label": "Vehicle type",
+      "description": "Vehicle category actually used for this option. Review against the vehicle documents.",
+      "fieldType": "SELECT",
+      "required": true,
+      "requiresApproval": true,
+      "minimumFiles": null,
+      "maximumFiles": null,
+      "maximumFileSizeMb": null,
+      "allowedFileTypes": [],
+      "options": [
+        {
+          "value": "CAR",
+          "label": "Car",
+          "icon": {
+            "key": "service-icons/example.png",
+            "url": "https://example.invalid/service-icons/example.png"
+          }
+        },
+        {
+          "value": "VAN",
+          "label": "Van",
+          "icon": {
+            "key": "service-icons/example.png",
+            "url": "https://example.invalid/service-icons/example.png"
+          }
+        }
+      ],
+      "condition": null,
+      "displayOrder": 2,
+      "version": 1,
+      "status": "ACTIVE",
+      "customerVisible": true,
+      "searchable": true,
+      "filterOperator": "IN",
+      "icon": {
+        "key": "service-icons/example.png",
+        "url": "https://example.invalid/service-icons/example.png"
+      },
+      "valueSource": "MANUAL",
+      "profileField": null,
+      "defaultValue": null,
+      "ownerServiceTypeId": 2,
+      "configurationScope": "SHARED_OPTION"
+    },
+    {
+      "fieldId": 7,
+      "serviceTypeId": 1,
+      "optionId": 4,
+      "optionIds": [
+        4
+      ],
+      "scope": "PROVIDER_REQUIREMENT",
+      "reuseScope": "ASSIGNMENT",
+      "code": "CG_CARE_RIDE_VEHICLE_TYPE",
+      "label": "Vehicle type",
+      "description": "Vehicle category actually used for this option. Review against the vehicle documents.",
+      "fieldType": "SELECT",
+      "required": true,
+      "requiresApproval": true,
+      "minimumFiles": null,
+      "maximumFiles": null,
+      "maximumFileSizeMb": null,
+      "allowedFileTypes": [],
+      "options": [
+        {
+          "value": "CAR",
+          "label": "Car",
+          "icon": {
+            "key": "service-icons/example.png",
+            "url": "https://example.invalid/service-icons/example.png"
+          }
+        },
+        {
+          "value": "VAN",
+          "label": "Van",
+          "icon": {
+            "key": "service-icons/example.png",
+            "url": "https://example.invalid/service-icons/example.png"
+          }
+        }
+      ],
+      "condition": null,
+      "displayOrder": 4,
+      "version": 1,
+      "status": "ACTIVE",
+      "customerVisible": true,
+      "searchable": true,
+      "filterOperator": "IN",
+      "icon": {
+        "key": "service-icons/example.png",
+        "url": "https://example.invalid/service-icons/example.png"
+      },
+      "valueSource": "MANUAL",
+      "profileField": null,
+      "defaultValue": null,
+      "ownerServiceTypeId": 1,
+      "configurationScope": "SHARED_OPTION"
+    }
+  ]
+}

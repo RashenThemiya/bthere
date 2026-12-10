@@ -20,7 +20,7 @@ public record ProviderOnboardingResponse(
     /**
      * One service registration (assignment). The first thirteen components are the original contract and keep their
      * meaning: each *Completed flag is true only once the item is approved where approval is required.
-     * setupState, commonOutstanding and options were added for the option-level completion summary.
+     * setupState, commonOutstanding, options and editPolicy were added for the option-level completion summary.
      */
     public record ServiceProgress(
             Long assignmentId,
@@ -38,7 +38,8 @@ public record ProviderOnboardingResponse(
             String effectiveStatus,
             String setupState,
             List<Outstanding> commonOutstanding,
-            List<OptionProgress> options
+            List<OptionProgress> options,
+            com.jobhub.service.provider.RegistrationEditGuard.EditPolicy editPolicy
     ) {
         public ServiceProgress(Long assignmentId, Long serviceTypeId, String serviceName, boolean documentsCompleted,
                                boolean skillsCompleted, boolean certificatesCompleted, boolean educationCompleted,
@@ -46,7 +47,7 @@ public record ProviderOnboardingResponse(
                                boolean customRequirementsCompleted, String verificationStatus, String effectiveStatus) {
             this(assignmentId, serviceTypeId, serviceName, documentsCompleted, skillsCompleted, certificatesCompleted,
                     educationCompleted, availabilityCompleted, serviceAreasCompleted, optionsCompleted,
-                    customRequirementsCompleted, verificationStatus, effectiveStatus, null, List.of(), List.of());
+                    customRequirementsCompleted, verificationStatus, effectiveStatus, null, List.of(), List.of(), null);
         }
     }
 
@@ -63,7 +64,9 @@ public record ProviderOnboardingResponse(
             String adminStatus,
             String providerStatus,
             List<Outstanding> outstanding,
-            List<String> actions
+            List<String> actions,
+            /** Authoritative: computed by the same guard that every provider mutation enforces. */
+            com.jobhub.service.provider.RegistrationEditGuard.EditPolicy editPolicy
     ) {}
 
     /**

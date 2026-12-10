@@ -39,6 +39,7 @@ public class ProviderAvailabilityService {
     public ProviderScheduleResponse replaceSchedule(
             Long userId, Long assignmentId, ProviderScheduleRequest request) {
         ServiceProviderTypeAssignment assignment = ownedAssignment(userId, assignmentId);
+        RegistrationEditGuard.requireAssignmentEditable(assignment);
         requireAvailabilityEnabled(assignment);
         validateSchedule(request);
 
@@ -139,6 +140,7 @@ public class ProviderAvailabilityService {
     public List<ProviderServiceAreaResponse> replaceLegacyServiceAreas(
             Long userId, Long assignmentId, List<ProviderServiceAreaRequest> requests) {
         ServiceProviderTypeAssignment assignment = ownedAssignment(userId, assignmentId);
+        RegistrationEditGuard.requireAssignmentEditable(assignment);
         LegacyLocation target = legacyLocation(assignment, true);
         return replaceServiceAreas(userId, assignmentId, target.optionId(),
                 target.deliveryMode(), requests);
@@ -149,6 +151,8 @@ public class ProviderAvailabilityService {
             Long userId, Long assignmentId, Long optionId, String deliveryMode,
             List<ProviderServiceAreaRequest> requests) {
         ServiceProviderTypeAssignment assignment = ownedAssignment(userId, assignmentId);
+        RegistrationEditGuard.requireOptionsEditable(assignment, providerOptionRepository
+                .findByAssignmentIdAndOptionId(assignmentId, optionId).stream().toList());
         String normalizedMode = requireLocationConfiguration(assignment, optionId, deliveryMode);
         if (requests.isEmpty()) {
             throw new IllegalArgumentException("At least one service location is required");

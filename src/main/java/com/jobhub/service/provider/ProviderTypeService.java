@@ -134,7 +134,7 @@ public class ProviderTypeService {
             if (assignment == null) {
                 assignment = newAssignment(provider.getServiceProviderId(), item);
             } else {
-                if (item.experienceYears() != null) assignment.setExperienceYears(item.experienceYears());
+                changeExperience(assignment, item.experienceYears());
                 assignment.setProviderStatus("ACTIVE");
                 normalizeAssignmentStatuses(assignment);
             }
@@ -179,12 +179,13 @@ public class ProviderTypeService {
                         provider.getServiceProviderId(),
                         request.providerTypeId()
                 )
-                .orElseGet(() -> newAssignment(
-                        provider.getServiceProviderId(),
-                        request
-                ));
-        if (request.experienceYears() != null) assignment.setExperienceYears(request.experienceYears());
-        assignment.setProviderStatus("ACTIVE");
+                .orElse(null);
+        if (assignment == null) {
+            assignment = newAssignment(provider.getServiceProviderId(), request);
+        } else {
+            // Re-posting an existing registration is not an activity change: reactivate with PATCH .../status.
+            changeExperience(assignment, request.experienceYears());
+        }
         normalizeAssignmentStatuses(assignment);
         assignment = assignmentRepository.save(assignment);
         approvalService.refreshProviderApprovals(provider.getServiceProviderId());
@@ -219,6 +220,28 @@ public class ProviderTypeService {
         normalizeAssignmentStatuses(assignment);
         assignmentRepository.save(assignment);
         return responseForAssignment(assignment);
+    }
+
+    /** Sets experienceYears only; status, activity and verification are left exactly as they are. */
+    @Transactional
+    public ProviderTypeAssignmentResponse updateExperience(
+            Long userId, Long assignmentId, java.math.BigDecimal experienceYears) {
+        ServiceProvider provider = providerProfileService.findByUserId(userId);
+        ServiceProviderTypeAssignment assignment = assignmentRepository
+                .findByAssignmentIdAndServiceProviderId(assignmentId, provider.getServiceProviderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Provider service assignment was not found"));
+        changeExperience(assignment, experienceYears);
+        assignmentRepository.save(assignment);
+        return responseForAssignment(assignment);
+    }
+
+    /** A real change on a restricted registration is refused; an unchanged or absent value is a no-op. */
+    private void changeExperience(ServiceProviderTypeAssignment assignment, java.math.BigDecimal experienceYears) {
+        if (experienceYears == null) return;
+        if (assignment.getExperienceYears() != null
+                && assignment.getExperienceYears().compareTo(experienceYears) == 0) return;
+        RegistrationEditGuard.requireAssignmentEditable(assignment);
+        assignment.setExperienceYears(experienceYears);
     }
 
     @Transactional

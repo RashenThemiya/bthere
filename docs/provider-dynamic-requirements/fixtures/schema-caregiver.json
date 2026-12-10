@@ -1,0 +1,575 @@
+{
+  "_source": "GET /api/v1/provider-types/1/onboarding-schema on the deployed API, 2026-12-10; icon URLs replaced. Field 2 is profile-derived.",
+  "response": {
+    "serviceTypeId": 1,
+    "serviceName": "Caregiver",
+    "serviceSetup": {
+      "serviceTypeId": 1,
+      "name": "Caregiver",
+      "description": "Reliable hospital and home assistance for patients and older adults, with access to care-related transport. Choose Hospital Care, Home Care or Care Ride according to your needs.",
+      "iconUrl": "https://example.invalid/service-icons/example.png",
+      "status": "ACTIVE",
+      "availabilityEnabled": true,
+      "serviceAreasEnabled": true,
+      "optionsRequired": true,
+      "minimumOptionSelections": 1,
+      "maximumOptionSelections": 3,
+      "documents": [
+        {
+          "documentTypeId": 1,
+          "documentTypeName": "Provider photograph",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "PROVIDER_PHOTO",
+          "captureConfig": {
+            "guideType": "PORTRAIT",
+            "preferredOrientation": "PORTRAIT",
+            "suggestedAspectRatio": 0.75,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 2,
+          "documentTypeName": "NIC - Front",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "NIC_FRONT",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 3,
+          "documentTypeName": "NIC - Back",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "NIC_BACK",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 4,
+          "documentTypeName": "Provider police report",
+          "optionId": 2,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "POLICE_REPORT",
+          "captureConfig": {
+            "guideType": "FULL_PAGE",
+            "preferredOrientation": "PORTRAIT",
+            "suggestedAspectRatio": 0.707,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 5,
+          "documentTypeName": "Provider Grama Niladhari certificate",
+          "optionId": 2,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "GN_CERTIFICATE",
+          "captureConfig": {
+            "guideType": "FULL_PAGE",
+            "preferredOrientation": "PORTRAIT",
+            "suggestedAspectRatio": 0.707,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 6,
+          "documentTypeName": "Driving licence - Front",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "DRIVING_LICENCE_FRONT",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 7,
+          "documentTypeName": "Vehicle registration",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "VEHICLE_REGISTRATION",
+          "captureConfig": {
+            "guideType": "DOCUMENT",
+            "preferredOrientation": "ANY",
+            "suggestedAspectRatio": null,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 8,
+          "documentTypeName": "Driving licence - Back",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "DRIVING_LICENCE_BACK",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 9,
+          "documentTypeName": "Vehicle insurance",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "VEHICLE_INSURANCE",
+          "captureConfig": {
+            "guideType": "DOCUMENT",
+            "preferredOrientation": "ANY",
+            "suggestedAspectRatio": null,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 10,
+          "documentTypeName": "Vehicle revenue licence",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "VEHICLE_REVENUE_LICENCE",
+          "captureConfig": {
+            "guideType": "DOCUMENT",
+            "preferredOrientation": "ANY",
+            "suggestedAspectRatio": null,
+            "allowFreeCrop": true
+          }
+        }
+      ],
+      "skills": [],
+      "certificates": {
+        "level": "DISABLED",
+        "requiresApproval": false
+      },
+      "education": {
+        "level": "DISABLED",
+        "requiresApproval": false
+      },
+      "icon": {
+        "key": "service-icons/example.png",
+        "url": "https://example.invalid/service-icons/example.png"
+      },
+      "coverImage": {
+        "key": "service-icons/example.png",
+        "url": "https://example.invalid/service-icons/example.png",
+        "altText": "Caregiver service illustration",
+        "displayOrder": 0
+      },
+      "gallery": [],
+      "responsibilities": [
+        {
+          "responsibleParty": "PROVIDER",
+          "title": "Arrive and identify yourself",
+          "description": "Attend the agreed location and time, identify yourself and communicate delays.",
+          "required": true,
+          "displayOrder": 0
+        },
+        {
+          "responsibleParty": "PROVIDER",
+          "title": "Provide only the agreed service",
+          "description": "Provide the agreed non-clinical assistance and respect customer privacy. Do not represent unverified qualifications or capabilities.",
+          "required": true,
+          "displayOrder": 1
+        },
+        {
+          "responsibleParty": "CUSTOMER",
+          "title": "Provide accurate booking information",
+          "description": "Provide accurate contact, location and access details, and arrange any necessary permissions and accompaniment.",
+          "required": true,
+          "displayOrder": 2
+        },
+        {
+          "responsibleParty": "PLATFORM",
+          "title": "Review submitted evidence",
+          "description": "Review submitted provider evidence and provide the published support and cancellation process.",
+          "required": true,
+          "displayOrder": 3
+        }
+      ],
+      "mapMarkerIcon": null
+    },
+    "commonFields": [
+      {
+        "fieldId": 2,
+        "serviceTypeId": 1,
+        "optionId": null,
+        "optionIds": [],
+        "scope": "PROVIDER_REQUIREMENT",
+        "reuseScope": "SERVICE",
+        "code": "CG_GENDER",
+        "label": "Provider gender",
+        "description": "Reuses the provider profile gender; not a substitute for identity evidence.",
+        "fieldType": "SELECT",
+        "required": false,
+        "requiresApproval": false,
+        "minimumFiles": null,
+        "maximumFiles": null,
+        "maximumFileSizeMb": null,
+        "allowedFileTypes": [],
+        "options": [
+          {
+            "value": "MALE",
+            "label": "Male",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            }
+          },
+          {
+            "value": "FEMALE",
+            "label": "Female",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            }
+          }
+        ],
+        "condition": null,
+        "displayOrder": 2,
+        "version": 1,
+        "status": "ACTIVE",
+        "customerVisible": true,
+        "searchable": true,
+        "filterOperator": "IN",
+        "icon": {
+          "key": "service-icons/example.png",
+          "url": "https://example.invalid/service-icons/example.png"
+        },
+        "valueSource": "PROVIDER_PROFILE",
+        "profileField": "gender",
+        "defaultValue": null,
+        "ownerServiceTypeId": 1,
+        "configurationScope": "SERVICE"
+      }
+    ],
+    "options": [
+      {
+        "optionId": 1,
+        "code": "HOSPITAL_CARE",
+        "name": "Hospital Care",
+        "fields": [
+          {
+            "fieldId": 1,
+            "serviceTypeId": 1,
+            "optionId": null,
+            "optionIds": [
+              1,
+              2
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "SERVICE",
+            "code": "CG_LANGUAGES",
+            "label": "Spoken languages",
+            "description": "Languages the provider can use to communicate during care visits.",
+            "fieldType": "MULTI_SELECT",
+            "required": true,
+            "requiresApproval": false,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": [
+              {
+                "value": "SINHALA",
+                "label": "Sinhala"
+              },
+              {
+                "value": "TAMIL",
+                "label": "Tamil"
+              },
+              {
+                "value": "ENGLISH",
+                "label": "English"
+              }
+            ],
+            "condition": null,
+            "displayOrder": 1,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": true,
+            "filterOperator": "IN",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 1,
+            "configurationScope": "SHARED_OPTION"
+          },
+          {
+            "fieldId": 3,
+            "serviceTypeId": 1,
+            "optionId": null,
+            "optionIds": [
+              1,
+              2
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "SERVICE",
+            "code": "CG_EXPERIENCE",
+            "label": "Care experience",
+            "description": "Briefly describe relevant non-clinical care experience. Do not include patient names or private records.",
+            "fieldType": "TEXTAREA",
+            "required": false,
+            "requiresApproval": false,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": null,
+            "condition": null,
+            "displayOrder": 3,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": false,
+            "searchable": false,
+            "filterOperator": null,
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 1,
+            "configurationScope": "SHARED_OPTION"
+          }
+        ]
+      },
+      {
+        "optionId": 2,
+        "code": "HOME_CARE",
+        "name": "Home Care",
+        "fields": [
+          {
+            "fieldId": 1,
+            "serviceTypeId": 1,
+            "optionId": null,
+            "optionIds": [
+              1,
+              2
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "SERVICE",
+            "code": "CG_LANGUAGES",
+            "label": "Spoken languages",
+            "description": "Languages the provider can use to communicate during care visits.",
+            "fieldType": "MULTI_SELECT",
+            "required": true,
+            "requiresApproval": false,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": [
+              {
+                "value": "SINHALA",
+                "label": "Sinhala"
+              },
+              {
+                "value": "TAMIL",
+                "label": "Tamil"
+              },
+              {
+                "value": "ENGLISH",
+                "label": "English"
+              }
+            ],
+            "condition": null,
+            "displayOrder": 1,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": true,
+            "filterOperator": "IN",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 1,
+            "configurationScope": "SHARED_OPTION"
+          },
+          {
+            "fieldId": 3,
+            "serviceTypeId": 1,
+            "optionId": null,
+            "optionIds": [
+              1,
+              2
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "SERVICE",
+            "code": "CG_EXPERIENCE",
+            "label": "Care experience",
+            "description": "Briefly describe relevant non-clinical care experience. Do not include patient names or private records.",
+            "fieldType": "TEXTAREA",
+            "required": false,
+            "requiresApproval": false,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": null,
+            "condition": null,
+            "displayOrder": 3,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": false,
+            "searchable": false,
+            "filterOperator": null,
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 1,
+            "configurationScope": "SHARED_OPTION"
+          }
+        ]
+      },
+      {
+        "optionId": 4,
+        "code": "CARE_RIDE",
+        "name": "Care Ride",
+        "fields": [
+          {
+            "fieldId": 5,
+            "serviceTypeId": 2,
+            "optionId": 4,
+            "optionIds": [
+              4
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "RIDE_CARE_VEHICLE_TYPE",
+            "label": "Vehicle type",
+            "description": "Vehicle category actually used for this option. Review against the vehicle documents.",
+            "fieldType": "SELECT",
+            "required": true,
+            "requiresApproval": true,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": [
+              {
+                "value": "CAR",
+                "label": "Car",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              },
+              {
+                "value": "VAN",
+                "label": "Van",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              }
+            ],
+            "condition": null,
+            "displayOrder": 2,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": true,
+            "filterOperator": "IN",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 2,
+            "configurationScope": "SHARED_OPTION"
+          },
+          {
+            "fieldId": 7,
+            "serviceTypeId": 1,
+            "optionId": 4,
+            "optionIds": [
+              4
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "CG_CARE_RIDE_VEHICLE_TYPE",
+            "label": "Vehicle type",
+            "description": "Vehicle category actually used for this option. Review against the vehicle documents.",
+            "fieldType": "SELECT",
+            "required": true,
+            "requiresApproval": true,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": [
+              {
+                "value": "CAR",
+                "label": "Car",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              },
+              {
+                "value": "VAN",
+                "label": "Van",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              }
+            ],
+            "condition": null,
+            "displayOrder": 4,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": true,
+            "filterOperator": "IN",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 1,
+            "configurationScope": "SHARED_OPTION"
+          }
+        ]
+      }
+    ]
+  }
+}

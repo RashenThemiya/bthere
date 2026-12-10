@@ -1,0 +1,63 @@
+{
+  "_note": "Without OVERRIDE, sending the reused value is a no-op and the reused answer stays in use. OVERRIDE creates this registration's own row. The source row (assignment 21) is never changed.",
+  "before": {
+    "submissionId": 88,
+    "assignmentId": 14,
+    "fieldId": 60,
+    "fieldCode": "FIRST_AID",
+    "fieldLabel": "First-aid certificate number",
+    "value": "FA-0000",
+    "verificationStatus": "APPROVED",
+    "reviewedBy": null,
+    "reviewedAt": null,
+    "reviewNote": null,
+    "reuseScope": "PROVIDER",
+    "reused": true,
+    "sourceAssignmentId": 21,
+    "valueSource": "MANUAL",
+    "profileField": null,
+    "readOnly": false
+  },
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/providers/me/services/14/submissions",
+    "headers": {
+      "If-Match": "\"6\""
+    },
+    "body": {
+      "submissions": [
+        {
+          "fieldId": 60,
+          "value": "FA-0000",
+          "action": "OVERRIDE"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"7\""
+    },
+    "body": [
+      {
+        "submissionId": 310,
+        "assignmentId": 14,
+        "fieldId": 60,
+        "fieldCode": "FIRST_AID",
+        "fieldLabel": "First-aid certificate number",
+        "value": "FA-0000",
+        "verificationStatus": "APPROVED",
+        "reviewedBy": null,
+        "reviewedAt": null,
+        "reviewNote": null,
+        "reuseScope": "PROVIDER",
+        "reused": false,
+        "sourceAssignmentId": 14,
+        "valueSource": "MANUAL",
+        "profileField": null,
+        "readOnly": false
+      }
+    ]
+  }
+}

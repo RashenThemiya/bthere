@@ -27,6 +27,17 @@ public class ProviderOptionAvailabilityService {
                 .orElseThrow(() -> new ResourceNotFoundException("Selected service option not found"));
     }
 
+    /** Like selected, and refuses when the registration or this option is administratively restricted. */
+    private ProviderServiceOption editable(Long userId, Long assignmentId, Long optionId) {
+        var provider = profiles.findByUserId(userId);
+        var assignment = assignments.findByAssignmentIdAndServiceProviderId(assignmentId, provider.getServiceProviderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Provider service not found"));
+        var option = options.findByAssignmentIdAndOptionId(assignmentId, optionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Selected service option not found"));
+        RegistrationEditGuard.requireOptionsEditable(assignment, List.of(option));
+        return option;
+    }
+
     @Transactional(readOnly = true)
     public ProviderScheduleResponse getSchedule(Long userId, Long assignmentId, Long optionId) {
         var option = selected(userId, assignmentId, optionId);
@@ -36,7 +47,7 @@ public class ProviderOptionAvailabilityService {
 
     @Transactional
     public ProviderScheduleResponse replaceSchedule(Long userId, Long assignmentId, Long optionId, ProviderScheduleRequest in) {
-        var option = selected(userId, assignmentId, optionId);
+        var option = editable(userId, assignmentId, optionId);
         validate(in);
         // The legacy read also checks that availability is enabled for this service.
         legacy.getSchedule(userId, assignmentId);

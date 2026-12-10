@@ -34,6 +34,7 @@ public class ProviderQualificationService {
             Long userId, Long assignmentId, UpdateProviderSkillsRequest request
     ) {
         ServiceProviderTypeAssignment assignment = ownedAssignment(userId, assignmentId);
+        RegistrationEditGuard.requireAssignmentEditable(assignment);
         Set<Long> ids = new HashSet<>(request.skillIds());
         if (ids.size() != request.skillIds().size()) {
             throw new IllegalArgumentException("Skills cannot contain duplicates");
@@ -68,6 +69,7 @@ public class ProviderQualificationService {
             Long userId, Long assignmentId, ProfessionalCertificateRequest request
     ) {
         ServiceProviderTypeAssignment assignment = ownedAssignment(userId, assignmentId);
+        RegistrationEditGuard.requireAssignmentEditable(assignment);
         ServiceProviderType type = requireType(assignment.getServiceProviderTypeId());
         String level = normalizeLevel(type.getCertificateRequirement());
         if ("DISABLED".equals(level)) {
@@ -102,6 +104,7 @@ public class ProviderQualificationService {
             Long userId, Long assignmentId, EducationQualificationRequest request
     ) {
         ServiceProviderTypeAssignment assignment = ownedAssignment(userId, assignmentId);
+        RegistrationEditGuard.requireAssignmentEditable(assignment);
         ServiceProviderType type = requireType(assignment.getServiceProviderTypeId());
         String level = normalizeLevel(type.getEducationRequirement());
         if ("DISABLED".equals(level)) {

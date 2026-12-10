@@ -1,0 +1,281 @@
+{
+  "_note": "Excerpts of GET /api/v1/providers/me/completion -> services[]. Only the parts relevant to editPolicy are representative; actions is advisory and unchanged. editPolicy is never null; reason is null exactly when both flags are true.",
+  "services": [
+    {
+      "assignmentId": 14,
+      "serviceTypeId": 1,
+      "serviceName": "Caregiver",
+      "documentsCompleted": true,
+      "skillsCompleted": true,
+      "certificatesCompleted": true,
+      "educationCompleted": true,
+      "availabilityCompleted": true,
+      "serviceAreasCompleted": true,
+      "optionsCompleted": true,
+      "customRequirementsCompleted": true,
+      "verificationStatus": "APPROVED",
+      "effectiveStatus": "ACTIVE",
+      "setupState": "COMPLETE",
+      "commonOutstanding": [],
+      "options": [
+        {
+          "providerOptionId": 31,
+          "optionId": 1,
+          "assignmentId": 14,
+          "registeredUnderAssignmentId": null,
+          "configurationServiceTypeId": 1,
+          "linkedServiceTypeIds": [
+            1
+          ],
+          "setupState": "COMPLETE",
+          "verificationStatus": "APPROVED",
+          "adminStatus": "APPROVED",
+          "providerStatus": "ACTIVE",
+          "outstanding": [],
+          "actions": [
+            "MANAGE"
+          ],
+          "editPolicy": {
+            "canEditCommon": true,
+            "canEditOptionFields": true,
+            "reason": null
+          }
+        }
+      ],
+      "editPolicy": {
+        "canEditCommon": true,
+        "canEditOptionFields": true,
+        "reason": null
+      },
+      "_state": "approved, everything editable"
+    },
+    {
+      "assignmentId": 14,
+      "serviceTypeId": 1,
+      "serviceName": "Caregiver",
+      "documentsCompleted": true,
+      "skillsCompleted": true,
+      "certificatesCompleted": true,
+      "educationCompleted": true,
+      "availabilityCompleted": true,
+      "serviceAreasCompleted": true,
+      "optionsCompleted": true,
+      "customRequirementsCompleted": false,
+      "verificationStatus": "PENDING",
+      "effectiveStatus": "ACTIVE",
+      "setupState": "IN_REVIEW",
+      "commonOutstanding": [],
+      "options": [
+        {
+          "providerOptionId": 31,
+          "optionId": 1,
+          "assignmentId": 14,
+          "registeredUnderAssignmentId": null,
+          "configurationServiceTypeId": 1,
+          "linkedServiceTypeIds": [
+            1
+          ],
+          "setupState": "IN_REVIEW",
+          "verificationStatus": "PENDING",
+          "adminStatus": "PENDING",
+          "providerStatus": "ACTIVE",
+          "outstanding": [
+            {
+              "category": "FIELDS",
+              "scope": "OPTION",
+              "state": "SUBMITTED",
+              "fieldIds": [
+                3
+              ],
+              "submissionIds": [
+                302
+              ]
+            }
+          ],
+          "actions": [
+            "VIEW_STATUS",
+            "EDIT"
+          ],
+          "editPolicy": {
+            "canEditCommon": true,
+            "canEditOptionFields": true,
+            "reason": null
+          }
+        }
+      ],
+      "editPolicy": {
+        "canEditCommon": true,
+        "canEditOptionFields": true,
+        "reason": null
+      },
+      "_state": "pending review"
+    },
+    {
+      "assignmentId": 14,
+      "serviceTypeId": 1,
+      "serviceName": "Caregiver",
+      "documentsCompleted": true,
+      "skillsCompleted": true,
+      "certificatesCompleted": true,
+      "educationCompleted": true,
+      "availabilityCompleted": true,
+      "serviceAreasCompleted": true,
+      "optionsCompleted": true,
+      "customRequirementsCompleted": true,
+      "verificationStatus": "APPROVED",
+      "effectiveStatus": "INACTIVE",
+      "setupState": "COMPLETE",
+      "commonOutstanding": [],
+      "options": [
+        {
+          "providerOptionId": 31,
+          "optionId": 1,
+          "assignmentId": 14,
+          "registeredUnderAssignmentId": null,
+          "configurationServiceTypeId": 1,
+          "linkedServiceTypeIds": [
+            1
+          ],
+          "setupState": "COMPLETE",
+          "verificationStatus": "APPROVED",
+          "adminStatus": "APPROVED",
+          "providerStatus": "ACTIVE",
+          "outstanding": [],
+          "actions": [
+            "VIEW_STATUS"
+          ],
+          "editPolicy": {
+            "canEditCommon": true,
+            "canEditOptionFields": true,
+            "reason": null
+          }
+        }
+      ],
+      "editPolicy": {
+        "canEditCommon": true,
+        "canEditOptionFields": true,
+        "reason": null
+      },
+      "_state": "paused by the provider: still editable, stays paused"
+    },
+    {
+      "assignmentId": 14,
+      "serviceTypeId": 1,
+      "serviceName": "Caregiver",
+      "documentsCompleted": true,
+      "skillsCompleted": true,
+      "certificatesCompleted": true,
+      "educationCompleted": true,
+      "availabilityCompleted": true,
+      "serviceAreasCompleted": true,
+      "optionsCompleted": true,
+      "customRequirementsCompleted": true,
+      "verificationStatus": "APPROVED",
+      "effectiveStatus": "ACTIVE",
+      "setupState": "COMPLETE",
+      "commonOutstanding": [],
+      "options": [
+        {
+          "providerOptionId": 31,
+          "optionId": 1,
+          "assignmentId": 14,
+          "registeredUnderAssignmentId": null,
+          "configurationServiceTypeId": 1,
+          "linkedServiceTypeIds": [
+            1
+          ],
+          "setupState": "COMPLETE",
+          "verificationStatus": "APPROVED",
+          "adminStatus": "APPROVED",
+          "providerStatus": "ACTIVE",
+          "outstanding": [],
+          "actions": [
+            "MANAGE"
+          ],
+          "editPolicy": {
+            "canEditCommon": true,
+            "canEditOptionFields": true,
+            "reason": null
+          }
+        },
+        {
+          "providerOptionId": 32,
+          "optionId": 2,
+          "assignmentId": 14,
+          "registeredUnderAssignmentId": null,
+          "configurationServiceTypeId": 1,
+          "linkedServiceTypeIds": [
+            1
+          ],
+          "setupState": "COMPLETE",
+          "verificationStatus": "APPROVED",
+          "adminStatus": "SUSPENDED",
+          "providerStatus": "ACTIVE",
+          "outstanding": [],
+          "actions": [
+            "VIEW_STATUS"
+          ],
+          "editPolicy": {
+            "canEditCommon": true,
+            "canEditOptionFields": false,
+            "reason": "OPTION_RESTRICTED"
+          }
+        }
+      ],
+      "editPolicy": {
+        "canEditCommon": true,
+        "canEditOptionFields": true,
+        "reason": null
+      },
+      "_state": "one option suspended"
+    },
+    {
+      "assignmentId": 14,
+      "serviceTypeId": 1,
+      "serviceName": "Caregiver",
+      "documentsCompleted": true,
+      "skillsCompleted": true,
+      "certificatesCompleted": true,
+      "educationCompleted": true,
+      "availabilityCompleted": true,
+      "serviceAreasCompleted": true,
+      "optionsCompleted": true,
+      "customRequirementsCompleted": true,
+      "verificationStatus": "APPROVED",
+      "effectiveStatus": "INACTIVE",
+      "setupState": "COMPLETE",
+      "commonOutstanding": [],
+      "options": [
+        {
+          "providerOptionId": 31,
+          "optionId": 1,
+          "assignmentId": 14,
+          "registeredUnderAssignmentId": null,
+          "configurationServiceTypeId": 1,
+          "linkedServiceTypeIds": [
+            1
+          ],
+          "setupState": "COMPLETE",
+          "verificationStatus": "APPROVED",
+          "adminStatus": "APPROVED",
+          "providerStatus": "ACTIVE",
+          "outstanding": [],
+          "actions": [
+            "VIEW_STATUS"
+          ],
+          "editPolicy": {
+            "canEditCommon": false,
+            "canEditOptionFields": false,
+            "reason": "REGISTRATION_RESTRICTED"
+          }
+        }
+      ],
+      "editPolicy": {
+        "canEditCommon": false,
+        "canEditOptionFields": false,
+        "reason": "REGISTRATION_RESTRICTED"
+      },
+      "_state": "administratively inactive"
+    }
+  ]
+}

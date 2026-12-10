@@ -1,0 +1,44 @@
+{
+  "_note": "CLEAR deletes this registration's own row only. Here an approved PROVIDER-scope answer exists on assignment 21, so the response falls back to it (reused: true). With no reusable source the row disappears from the response and a required field becomes MISSING in completion.",
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/providers/me/services/14/submissions",
+    "headers": {
+      "If-Match": "\"7\""
+    },
+    "body": {
+      "submissions": [
+        {
+          "fieldId": 60,
+          "action": "CLEAR"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"8\""
+    },
+    "body": [
+      {
+        "submissionId": 88,
+        "assignmentId": 14,
+        "fieldId": 60,
+        "fieldCode": "FIRST_AID",
+        "fieldLabel": "First-aid certificate number",
+        "value": "FA-0000",
+        "verificationStatus": "APPROVED",
+        "reviewedBy": null,
+        "reviewedAt": null,
+        "reviewNote": null,
+        "reuseScope": "PROVIDER",
+        "reused": true,
+        "sourceAssignmentId": 21,
+        "valueSource": "MANUAL",
+        "profileField": null,
+        "readOnly": false
+      }
+    ]
+  }
+}

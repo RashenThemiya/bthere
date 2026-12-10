@@ -1,0 +1,60 @@
+{
+  "_note": "Always returned, submissionId null, readOnly true. Never send these fields in PUT.",
+  "examples": [
+    {
+      "submissionId": null,
+      "assignmentId": 14,
+      "fieldId": 2,
+      "fieldCode": "CG_GENDER",
+      "fieldLabel": "Gender",
+      "value": "FEMALE",
+      "verificationStatus": "PROVIDED",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "reviewNote": null,
+      "reuseScope": "ASSIGNMENT",
+      "reused": false,
+      "sourceAssignmentId": null,
+      "valueSource": "PROVIDER_PROFILE",
+      "profileField": "gender",
+      "readOnly": true
+    },
+    {
+      "submissionId": null,
+      "assignmentId": 14,
+      "fieldId": 2,
+      "fieldCode": "CG_GENDER",
+      "fieldLabel": "Gender",
+      "value": null,
+      "verificationStatus": "MISSING",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "reviewNote": null,
+      "reuseScope": "ASSIGNMENT",
+      "reused": false,
+      "sourceAssignmentId": null,
+      "valueSource": "PROVIDER_PROFILE",
+      "profileField": "gender",
+      "readOnly": true
+    },
+    {
+      "submissionId": null,
+      "assignmentId": 14,
+      "fieldId": 2,
+      "fieldCode": "CG_GENDER",
+      "fieldLabel": "Gender",
+      "value": "OTHER",
+      "verificationStatus": "INVALID",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "reviewNote": null,
+      "reuseScope": "ASSIGNMENT",
+      "reused": false,
+      "sourceAssignmentId": null,
+      "valueSource": "PROVIDER_PROFILE",
+      "profileField": "gender",
+      "readOnly": true,
+      "_note": "SELECT value is not one of the field's choices; type mismatch returns value null"
+    }
+  ]
+}

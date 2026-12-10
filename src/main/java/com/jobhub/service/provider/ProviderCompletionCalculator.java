@@ -185,11 +185,12 @@ public class ProviderCompletionCalculator {
                         linked.size() > 1 ? aid : null,
                         catalogOption == null ? null : catalogOption.configurationTypeId(), linked, state,
                         o.getVerificationStatus(), o.getAdminStatus(), o.getProviderStatus(), own,
-                        actions(a, o, state)));
+                        actions(a, o, state), RegistrationEditGuard.policy(a, o)));
             }
             return new ServiceProgress(aid, a.getServiceProviderTypeId(), serviceName, documentsDone, skillsDone,
                     certificatesDone, educationDone, availabilityDone, areasDone, optionsDone, fieldsDone,
-                    a.getVerificationStatus(), a.getStatus(), setupState(all), commonItems, optionProgress);
+                    a.getVerificationStatus(), a.getStatus(), setupState(all), commonItems, optionProgress,
+                    RegistrationEditGuard.policy(a));
         }
 
         // ---- documents: provider-wide records, common rows plus rows of the selected options ----

@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/providers/me/services/14/submissions"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"3\""
+    },
+    "body": [
+      {
+        "submissionId": null,
+        "assignmentId": 14,
+        "fieldId": 2,
+        "fieldCode": "CG_GENDER",
+        "fieldLabel": "Gender",
+        "value": "FEMALE",
+        "verificationStatus": "PROVIDED",
+        "reviewedBy": null,
+        "reviewedAt": null,
+        "reviewNote": null,
+        "reuseScope": "ASSIGNMENT",
+        "reused": false,
+        "sourceAssignmentId": null,
+        "valueSource": "PROVIDER_PROFILE",
+        "profileField": "gender",
+        "readOnly": true
+      },
+      {
+        "submissionId": 301,
+        "assignmentId": 14,
+        "fieldId": 1,
+        "fieldCode": "CG_LANGUAGES",
+        "fieldLabel": "Languages",
+        "value": [
+          "EN",
+          "SI"
+        ],
+        "verificationStatus": "APPROVED",
+        "reviewedBy": null,
+        "reviewedAt": null,
+        "reviewNote": null,
+        "reuseScope": "ASSIGNMENT",
+        "reused": false,
+        "sourceAssignmentId": 14,
+        "valueSource": "MANUAL",
+        "profileField": null,
+        "readOnly": false
+      },
+      {
+        "submissionId": 302,
+        "assignmentId": 14,
+        "fieldId": 3,
+        "fieldCode": "CG_EXPERIENCE",
+        "fieldLabel": "Experience",
+        "value": "Five years in hospital wards.",
+        "verificationStatus": "PENDING",
+        "reviewedBy": null,
+        "reviewedAt": null,
+        "reviewNote": null,
+        "reuseScope": "ASSIGNMENT",
+        "reused": false,
+        "sourceAssignmentId": 14,
+        "valueSource": "MANUAL",
+        "profileField": null,
+        "readOnly": false
+      }
+    ]
+  }
+}

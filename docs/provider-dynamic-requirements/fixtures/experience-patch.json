@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/v1/providers/me/service-types/14",
+    "body": {
+      "experienceYears": 6
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": "ProviderTypeAssignmentResponse, the same shape GET /api/v1/providers/me/service-types returns for one registration; experienceYears updated, every status unchanged"
+  },
+  "errors": [
+    {
+      "status": 400,
+      "code": "VALIDATION_FAILED",
+      "when": "experienceYears missing, negative or above 100"
+    },
+    {
+      "status": 403,
+      "code": "REGISTRATION_RESTRICTED",
+      "when": "value changes on an administratively restricted registration (an unchanged value is a 200 no-op)"
+    },
+    {
+      "status": 404,
+      "when": "registration not owned by the caller"
+    }
+  ]
+}

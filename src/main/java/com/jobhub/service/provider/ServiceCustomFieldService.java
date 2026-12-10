@@ -47,6 +47,8 @@ public class ServiceCustomFieldService {
         serviceTypeId = definitionServiceTypeId(serviceTypeId, request);
         ValidatedDefinition definition = validateDefinition(serviceTypeId, null, request);
         validateUniqueCode(serviceTypeId, null, definition);
+        validateSharedCode(null, definition);
+        validateCondition(serviceTypeId, null, request, definition);
         ServiceCustomField item = new ServiceCustomField();
         item.setServiceProviderTypeId(serviceTypeId);
         item.setVersion(1);
@@ -66,6 +68,8 @@ public class ServiceCustomFieldService {
         ValidatedDefinition definition = validateDefinition(serviceTypeId, item, request);
         serviceTypeId = item.getServiceProviderTypeId();
         validateUniqueCode(serviceTypeId, fieldId, definition);
+        validateSharedCode(item, definition);
+        validateCondition(serviceTypeId, item, request, definition);
         apply(item, request, definition);
         item = fieldRepository.save(item);
         synchronizeExistingSubmissionIdentity(item);
@@ -186,9 +190,24 @@ public class ServiceCustomFieldService {
                 common, optionSchemas);
     }
 
+    /** Answers plus the assignment's submission revision, sent as the ETag. */
+    public record SubmissionState(List<ProviderCustomSubmissionResponse> submissions, long revision) {}
+
+    private static final Set<String> SUBMISSION_ACTIONS = Set.of("SET", "RESUBMIT", "OVERRIDE", "CLEAR");
+
     @Transactional
     public List<ProviderCustomSubmissionResponse> saveSubmissions(
             Long userId, Long assignmentId, ProviderCustomSubmissionRequest request) {
+        return saveSubmissions(userId, assignmentId, request, null).submissions();
+    }
+
+    /**
+     * Applies only real changes. An identical answer keeps its status and review metadata and triggers no approval
+     * refresh. When anything is written, expectedRevision (from If-Match) must still be current, else 412.
+     */
+    @Transactional
+    public SubmissionState saveSubmissions(Long userId, Long assignmentId,
+                                           ProviderCustomSubmissionRequest request, Long expectedRevision) {
         ServiceProviderTypeAssignment assignment = ownedAssignment(userId, assignmentId);
         Set<Long> ids = new HashSet<>();
         request.submissions().forEach(entry -> {
@@ -201,35 +220,115 @@ public class ServiceCustomFieldService {
         if (fields.size() != ids.size()) {
             throw new IllegalArgumentException("One or more custom fields do not exist");
         }
-        Set<Long> selectedOptionIds = providerOptionRepository.findAllByAssignmentId(assignmentId)
-                .stream().map(ProviderServiceOption::getOptionId).collect(java.util.stream.Collectors.toSet());
+        List<ProviderServiceOption> chosen = providerOptionRepository.findAllByAssignmentId(assignmentId);
+        Set<Long> selectedOptionIds = chosen.stream().map(ProviderServiceOption::getOptionId)
+                .collect(java.util.stream.Collectors.toSet());
+
+        List<ProviderCustomFieldSubmission> writes = new ArrayList<>();
+        List<ProviderCustomFieldSubmission> deletes = new ArrayList<>();
         for (ProviderCustomSubmissionRequest.Entry entry : request.submissions()) {
             ServiceCustomField field = fields.get(entry.fieldId());
+            String action = entry.action() == null ? "SET" : entry.action().trim().toUpperCase(Locale.ROOT);
+            if (!SUBMISSION_ACTIONS.contains(action)) {
+                throw new IllegalArgumentException("Action must be SET, RESUBMIT, OVERRIDE or CLEAR");
+            }
+            RegistrationEditGuard.requireOptionsEditable(assignment, affectedOptions(assignment, chosen, field));
+            Optional<ProviderCustomFieldSubmission> own = submissionRepository
+                    .findByAssignmentIdAndFieldId(assignmentId, field.getFieldId());
+            if ("CLEAR".equals(action)) {
+                if (entry.value() != null && !entry.value().isNull()) {
+                    throw new IllegalArgumentException("CLEAR must not include a value");
+                }
+                if (field.isProfileBacked()) {
+                    throw new IllegalArgumentException("This field uses your provider profile; update the profile instead");
+                }
+                own.ifPresent(deletes::add);
+                continue;
+            }
+            if (field.isProfileBacked()) {
+                throw new IllegalArgumentException("This field uses your provider profile; update the profile instead of submitting a duplicate answer");
+            }
+            // An identical answer is a no-op before value rules run, so historical answers saved under older rules
+            // (for example a blank required text) can be re-sent unchanged without a 400.
+            if (own.isPresent() && entry.value() != null && entry.value().equals(read(own.get().getValueJson()))
+                    && !("RESUBMIT".equals(action) && "REJECTED".equals(own.get().getVerificationStatus()))) {
+                continue;
+            }
             validateProviderField(userId, assignment, selectedOptionIds, field, entry.value());
-            ProviderCustomFieldSubmission submission = submissionRepository
-                    .findByAssignmentIdAndFieldId(assignmentId, field.getFieldId())
-                    .orElseGet(ProviderCustomFieldSubmission::new);
-            submission.setAssignmentId(assignmentId);
-            submission.setFieldId(field.getFieldId());
-            submission.setProviderId(assignment.getServiceProviderId());
-            submission.setServiceProviderTypeId(assignment.getServiceProviderTypeId());
-            submission.setReusableCode(field.getCode());
-            submission.setReusableFieldType(field.getFieldType());
-            submission.setReuseScope(normalizedReuseScope(field));
-            submission.setValueJson(write(entry.value()));
-            submission.setVerificationStatus(field.isRequiresApproval() ? "PENDING" : "APPROVED");
-            submission.setReviewedBy(null);
-            submission.setReviewedAt(null);
-            submission.setReviewNote(null);
-            submissionRepository.save(submission);
+            if (own.isPresent()) {
+                writes.add(stage(own.get(), assignment, field, entry.value()));
+            } else {
+                Optional<ProviderCustomFieldSubmission> reused = findReusableSubmission(assignment, field);
+                if (reused.isPresent() && !"OVERRIDE".equals(action)
+                        && entry.value().equals(read(reused.get().getValueJson()))) continue;
+                writes.add(stage(new ProviderCustomFieldSubmission(), assignment, field, entry.value()));
+            }
+        }
+
+        long revision = assignment.getSubmissionRevision();
+        if (writes.isEmpty() && deletes.isEmpty()) {
+            return new SubmissionState(providerSubmissions(assignment), revision);
+        }
+        long expected = expectedRevision != null ? expectedRevision
+                : assignmentRepository.lockSubmissionRevision(assignmentId);
+        if (assignmentRepository.bumpSubmissionRevision(assignmentId, expected) == 0) {
+            throw new com.jobhub.exception.ApiException(org.springframework.http.HttpStatus.PRECONDITION_FAILED,
+                    "SUBMISSIONS_CHANGED", "The answers changed since they were read; reload them and retry");
+        }
+        submissionRepository.deleteAll(deletes);
+        try {
+            writes.forEach(submissionRepository::save);
+            submissionRepository.flush();
+        } catch (org.springframework.dao.DataIntegrityViolationException duplicate) {
+            throw new ConflictException("The answers changed since they were read; reload them and retry",
+                    "SUBMISSIONS_CONFLICT");
         }
         approvalService.refreshProviderApprovals(assignment.getServiceProviderId());
-        return providerSubmissions(assignment);
+        return new SubmissionState(providerSubmissions(assignment), expected + 1);
+    }
+
+    private ProviderCustomFieldSubmission stage(ProviderCustomFieldSubmission submission,
+                                                ServiceProviderTypeAssignment assignment,
+                                                ServiceCustomField field, JsonNode value) {
+        submission.setAssignmentId(assignment.getAssignmentId());
+        submission.setFieldId(field.getFieldId());
+        submission.setProviderId(assignment.getServiceProviderId());
+        submission.setServiceProviderTypeId(assignment.getServiceProviderTypeId());
+        submission.setReusableCode(field.getCode());
+        submission.setReusableFieldType(field.getFieldType());
+        submission.setReuseScope(normalizedReuseScope(field));
+        submission.setValueJson(write(value));
+        submission.setVerificationStatus(field.isRequiresApproval() ? "PENDING" : "APPROVED");
+        submission.setReviewedBy(null);
+        submission.setReviewedAt(null);
+        submission.setReviewNote(null);
+        return submission;
+    }
+
+    /** Selected options a field's answer affects; empty for a common field of the registration's own service. */
+    private List<ProviderServiceOption> affectedOptions(ServiceProviderTypeAssignment assignment,
+                                                        List<ProviderServiceOption> chosen, ServiceCustomField field) {
+        if (field.effectiveOptionIds().isEmpty()
+                && assignment.getServiceProviderTypeId().equals(field.getServiceProviderTypeId())) {
+            return List.of();
+        }
+        return chosen.stream().filter(o -> field.effectiveOptionIds().isEmpty()
+                        ? optionRepository.findById(o.getOptionId())
+                            .map(opt -> field.getServiceProviderTypeId().equals(opt.getServiceProviderTypeId()))
+                            .orElse(false)
+                        : field.effectiveOptionIds().contains(o.getOptionId()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public List<ProviderCustomSubmissionResponse> getSubmissions(Long userId, Long assignmentId) {
         return providerSubmissions(ownedAssignment(userId, assignmentId));
+    }
+
+    @Transactional(readOnly = true)
+    public SubmissionState getSubmissionState(Long userId, Long assignmentId) {
+        ServiceProviderTypeAssignment assignment = ownedAssignment(userId, assignmentId);
+        return new SubmissionState(providerSubmissions(assignment), assignment.getSubmissionRevision());
     }
 
     @Transactional(readOnly = true)
@@ -292,9 +391,23 @@ public class ServiceCustomFieldService {
         switch (field.getFieldType()) {
             case "NUMBER" -> { if (!value.isNumber()) invalidType(field); }
             case "BOOLEAN" -> { if (!value.isBoolean()) invalidType(field); }
-            case "MULTI_SELECT" -> { if (!value.isArray()) invalidType(field); }
+            case "MULTI_SELECT" -> {
+                if (!value.isArray()) invalidType(field);
+                if (field.isRequired() && value.isEmpty()) {
+                    throw new IllegalArgumentException(field.getLabel() + " requires at least one selection");
+                }
+                Set<JsonNode> seen = new HashSet<>();
+                value.forEach(item -> {
+                    if (!seen.add(item)) throw new IllegalArgumentException(field.getLabel() + " contains a duplicate selection");
+                });
+            }
             case "IMAGE_UPLOAD", "DOCUMENT_UPLOAD", "FILE_UPLOAD" -> validateFiles(userId, field, value);
-            default -> { if (!value.isTextual()) invalidType(field); }
+            default -> {
+                if (!value.isTextual()) invalidType(field);
+                if (field.isRequired() && value.asText().isBlank()) {
+                    throw new IllegalArgumentException(field.getLabel() + " is required");
+                }
+            }
         }
         if (Set.of("SELECT", "MULTI_SELECT").contains(field.getFieldType())) {
             JsonNode choices = read(field.getOptionsJson());
@@ -672,6 +785,113 @@ public class ServiceCustomFieldService {
                 .anyMatch(field -> field.effectiveOptionIds().isEmpty() || definition.optionIds().isEmpty()
                         || field.effectiveOptionIds().stream().anyMatch(definition.optionIds()::contains));
         if (conflict) throw new ConflictException("Custom field code already exists for these options");
+    }
+
+    /**
+     * Fields of different owner services can apply to the same shared option, and condition lookup is by code, so a
+     * code must be unique among every field of each target option. Checked on create, and on update only when the
+     * code or option set changes, so existing catalog rows stay editable.
+     */
+    private void validateSharedCode(ServiceCustomField existing, ValidatedDefinition definition) {
+        if (existing != null && definition.code().equalsIgnoreCase(existing.getCode())
+                && definition.optionIds().equals(existing.effectiveOptionIds())) return;
+        for (Long optionId : definition.optionIds()) {
+            boolean taken = fieldRepository.findSharedForOption(optionId).stream()
+                    .filter(f -> existing == null || !existing.getFieldId().equals(f.getFieldId()))
+                    .anyMatch(f -> definition.scope().equals(f.getScope())
+                            && definition.code().equalsIgnoreCase(f.getCode()));
+            if (taken) throw new ConflictException("Another field on this shared option already uses this code");
+        }
+    }
+
+    /**
+     * Validates a new or changed provider-requirement condition. An unchanged stored condition is left alone, so
+     * legacy conditions keep their current runtime evaluation. Booking-field conditions are not checked here.
+     */
+    private void validateCondition(Long ownerTypeId, ServiceCustomField existing,
+                                   ServiceCustomFieldRequest request, ValidatedDefinition definition) {
+        JsonNode condition = request.condition();
+        if (condition == null || condition.isNull()) return;
+        if (existing != null && condition.equals(read(existing.getConditionJson()))) return;
+        if (!PROVIDER_REQUIREMENT.equals(definition.scope())) return;
+        if (!condition.isObject()) throw new IllegalArgumentException("Condition must be an object");
+        JsonNode operator = condition.get("operator");
+        if (operator != null && !operator.isNull()
+                && !(operator.isTextual() && Set.of("EQUALS", "NOT_EQUALS").contains(operator.asText()))) {
+            throw new IllegalArgumentException("Condition operator must be EQUALS or NOT_EQUALS");
+        }
+        JsonNode code = condition.get("fieldCode");
+        if (code == null || !code.isTextual() || code.asText().isBlank()) {
+            throw new IllegalArgumentException("Condition fieldCode is required");
+        }
+        if (code.asText().equals(definition.code())) {
+            throw new IllegalArgumentException("A field cannot depend on itself");
+        }
+        JsonNode expected = condition.get("value");
+        if (expected == null || expected.isNull()) {
+            throw new IllegalArgumentException("Condition value is required");
+        }
+        List<ServiceCustomField> pool = conditionPool(ownerTypeId, definition.optionIds(), existing);
+        List<ServiceCustomField> controllers = pool.stream()
+                .filter(f -> code.asText().equals(f.getCode())).toList();
+        if (controllers.isEmpty()) {
+            throw new IllegalArgumentException("Condition fieldCode does not match an active requirement for these options");
+        }
+        if (controllers.size() > 1) {
+            throw new IllegalArgumentException("Condition fieldCode matches more than one requirement");
+        }
+        ServiceCustomField controller = controllers.get(0);
+        if (!conditionValueMatches(controller, expected)) {
+            throw new IllegalArgumentException("Condition value does not match the type or choices of " + controller.getCode());
+        }
+        Set<String> visited = new HashSet<>();
+        ServiceCustomField current = controller;
+        while (current != null && visited.add(current.getCode())) {
+            JsonNode next = read(current.getConditionJson());
+            String nextCode = next == null ? "" : next.path("fieldCode").asText("");
+            if (nextCode.isBlank()) break;
+            if (nextCode.equals(definition.code())) {
+                throw new IllegalArgumentException("Condition creates a dependency cycle");
+            }
+            current = pool.stream().filter(f -> nextCode.equals(f.getCode())).findFirst().orElse(null);
+        }
+    }
+
+    /** Active provider requirements that can be in the same assignment schema as a field with these options. */
+    private List<ServiceCustomField> conditionPool(Long ownerTypeId, Set<Long> optionIds, ServiceCustomField existing) {
+        Map<Long, ServiceCustomField> pool = new LinkedHashMap<>();
+        fieldRepository.findAllByServiceProviderTypeIdOrderByDisplayOrderAscLabelAsc(ownerTypeId).stream()
+                .filter(f -> f.effectiveOptionIds().isEmpty() || optionIds.isEmpty()
+                        || f.effectiveOptionIds().stream().anyMatch(optionIds::contains))
+                .forEach(f -> pool.put(f.getFieldId(), f));
+        Set<Long> options = optionIds.isEmpty()
+                ? optionRepository.findAllByServiceProviderTypeIdOrderByDisplayOrderAscNameAsc(ownerTypeId).stream()
+                    .map(ServiceOption::getOptionId).collect(java.util.stream.Collectors.toSet())
+                : optionIds;
+        options.forEach(id -> fieldRepository.findSharedForOption(id).forEach(f -> pool.put(f.getFieldId(), f)));
+        return pool.values().stream()
+                .filter(f -> PROVIDER_REQUIREMENT.equals(f.getScope()) && "ACTIVE".equals(f.getStatus()))
+                .filter(f -> existing == null || !existing.getFieldId().equals(f.getFieldId()))
+                .toList();
+    }
+
+    private boolean conditionValueMatches(ServiceCustomField controller, JsonNode expected) {
+        return switch (controller.getFieldType()) {
+            case "BOOLEAN" -> expected.isBoolean();
+            case "NUMBER" -> expected.isNumber();
+            case "SELECT" -> DynamicFieldChoices.contains(read(controller.getOptionsJson()), expected);
+            case "MULTI_SELECT" -> {
+                if (!expected.isArray()) yield false;
+                JsonNode choices = read(controller.getOptionsJson());
+                Set<JsonNode> seen = new HashSet<>();
+                for (JsonNode item : expected) {
+                    if (!DynamicFieldChoices.contains(choices, item) || !seen.add(item)) yield false;
+                }
+                yield true;
+            }
+            case "IMAGE_UPLOAD", "DOCUMENT_UPLOAD", "FILE_UPLOAD" -> false;
+            default -> expected.isTextual();
+        };
     }
 
     private record ValidatedDefinition(

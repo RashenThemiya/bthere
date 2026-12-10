@@ -80,6 +80,18 @@ public class ProviderTypeController {
         return ResponseEntity.ok(providerTypeService.addAssignment(user.id(), request));
     }
 
+    /** Experience only. Never creates a registration and never changes its activity or admin status. */
+    @PatchMapping("/api/v1/providers/me/service-types/{assignmentId}")
+    @PreAuthorize("hasRole('SERVICE_PROVIDER')")
+    public ResponseEntity<ProviderTypeAssignmentResponse> updateExperience(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable Long assignmentId,
+            @Valid @RequestBody com.jobhub.dto.provider.UpdateProviderExperienceRequest request
+    ) {
+        return ResponseEntity.ok(providerTypeService.updateExperience(
+                user.id(), assignmentId, request.experienceYears()));
+    }
+
     @PatchMapping("/api/v1/providers/me/service-types/{assignmentId}/status")
     @PreAuthorize("hasRole('SERVICE_PROVIDER')")
     public ResponseEntity<ProviderTypeAssignmentResponse> updateStatus(

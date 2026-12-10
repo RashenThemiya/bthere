@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/providers/me/services/14/submissions",
+    "headers": {
+      "If-Match": "\"3\""
+    },
+    "body": {
+      "submissions": [
+        {
+          "fieldId": 3,
+          "value": "Six years in hospital wards."
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"4\""
+    },
+    "body": [
+      {
+        "submissionId": null,
+        "assignmentId": 14,
+        "fieldId": 2,
+        "fieldCode": "CG_GENDER",
+        "fieldLabel": "Gender",
+        "value": "FEMALE",
+        "verificationStatus": "PROVIDED",
+        "reviewedBy": null,
+        "reviewedAt": null,
+        "reviewNote": null,
+        "reuseScope": "ASSIGNMENT",
+        "reused": false,
+        "sourceAssignmentId": null,
+        "valueSource": "PROVIDER_PROFILE",
+        "profileField": "gender",
+        "readOnly": true
+      },
+      {
+        "submissionId": 301,
+        "assignmentId": 14,
+        "fieldId": 1,
+        "fieldCode": "CG_LANGUAGES",
+        "fieldLabel": "Languages",
+        "value": [
+          "EN",
+          "SI"
+        ],
+        "verificationStatus": "APPROVED",
+        "reviewedBy": null,
+        "reviewedAt": null,
+        "reviewNote": null,
+        "reuseScope": "ASSIGNMENT",
+        "reused": false,
+        "sourceAssignmentId": 14,
+        "valueSource": "MANUAL",
+        "profileField": null,
+        "readOnly": false
+      },
+      {
+        "submissionId": 302,
+        "assignmentId": 14,
+        "fieldId": 3,
+        "fieldCode": "CG_EXPERIENCE",
+        "fieldLabel": "Experience",
+        "value": "Six years in hospital wards.",
+        "verificationStatus": "PENDING",
+        "reviewedBy": null,
+        "reviewedAt": null,
+        "reviewNote": null,
+        "reuseScope": "ASSIGNMENT",
+        "reused": false,
+        "sourceAssignmentId": 14,
+        "valueSource": "MANUAL",
+        "profileField": null,
+        "readOnly": false
+      }
+    ]
+  },
+  "_note": "Changed value: stored, PENDING when the field needs review (APPROVED otherwise), review metadata cleared, revision +1."
+}

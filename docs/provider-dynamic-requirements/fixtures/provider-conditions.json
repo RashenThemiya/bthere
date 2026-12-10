@@ -1,0 +1,51 @@
+{
+  "description": "Shared Provider requirement condition fixtures. evaluation: runtime rule used by completion and approval (an absent answer is written as \"answer\" omitted). definition: catalog create/update validation. Controllers available to definition cases are listed in controllers.",
+  "controllers": [
+    {"code": "HAS_VEHICLE", "fieldType": "BOOLEAN"},
+    {"code": "YEARS", "fieldType": "NUMBER"},
+    {"code": "VEHICLE_TYPE", "fieldType": "SELECT", "options": ["CAR", "VAN"]},
+    {"code": "LANGUAGES", "fieldType": "MULTI_SELECT", "options": ["EN", "SI", "TA"]},
+    {"code": "NOTES", "fieldType": "TEXT"},
+    {"code": "PHOTO", "fieldType": "IMAGE_UPLOAD"},
+    {"code": "LOOP_BACK", "fieldType": "BOOLEAN", "condition": {"fieldCode": "NEW_FIELD", "operator": "EQUALS", "value": true}}
+  ],
+  "evaluation": [
+    {"name": "absent answer, EQUALS", "controller": "HAS_VEHICLE", "condition": {"fieldCode": "HAS_VEHICLE", "operator": "EQUALS", "value": true}, "applies": false},
+    {"name": "absent answer, NOT_EQUALS", "controller": "HAS_VEHICLE", "condition": {"fieldCode": "HAS_VEHICLE", "operator": "NOT_EQUALS", "value": true}, "applies": false},
+    {"name": "false equals false", "controller": "HAS_VEHICLE", "answer": false, "condition": {"fieldCode": "HAS_VEHICLE", "operator": "EQUALS", "value": false}, "applies": true},
+    {"name": "false is not true", "controller": "HAS_VEHICLE", "answer": false, "condition": {"fieldCode": "HAS_VEHICLE", "operator": "NOT_EQUALS", "value": true}, "applies": true},
+    {"name": "zero is a value", "controller": "YEARS", "answer": 0, "condition": {"fieldCode": "YEARS", "operator": "EQUALS", "value": 0}, "applies": true},
+    {"name": "no number/string coercion", "controller": "YEARS", "answer": 1, "condition": {"fieldCode": "YEARS", "operator": "EQUALS", "value": "1"}, "applies": false},
+    {"name": "integer is not decimal", "controller": "YEARS", "answer": 1, "condition": {"fieldCode": "YEARS", "operator": "EQUALS", "value": 1.0}, "applies": false},
+    {"name": "empty string is a value", "controller": "NOTES", "answer": "", "condition": {"fieldCode": "NOTES", "operator": "EQUALS", "value": ""}, "applies": true},
+    {"name": "scalar selection", "controller": "VEHICLE_TYPE", "answer": "VAN", "condition": {"fieldCode": "VEHICLE_TYPE", "operator": "EQUALS", "value": "VAN"}, "applies": true},
+    {"name": "scalar selection differs", "controller": "VEHICLE_TYPE", "answer": "CAR", "condition": {"fieldCode": "VEHICLE_TYPE", "operator": "NOT_EQUALS", "value": "VAN"}, "applies": true},
+    {"name": "empty collection is a value", "controller": "LANGUAGES", "answer": [], "condition": {"fieldCode": "LANGUAGES", "operator": "EQUALS", "value": []}, "applies": true},
+    {"name": "collection equality keeps order", "controller": "LANGUAGES", "answer": ["SI", "EN"], "condition": {"fieldCode": "LANGUAGES", "operator": "EQUALS", "value": ["EN", "SI"]}, "applies": false},
+    {"name": "collection is not contains", "controller": "LANGUAGES", "answer": ["EN", "SI"], "condition": {"fieldCode": "LANGUAGES", "operator": "EQUALS", "value": "EN"}, "applies": false},
+    {"name": "missing operator means EQUALS", "controller": "VEHICLE_TYPE", "answer": "VAN", "condition": {"fieldCode": "VEHICLE_TYPE", "value": "VAN"}, "applies": true},
+    {"name": "legacy unknown operator acts as EQUALS", "controller": "VEHICLE_TYPE", "answer": "VAN", "condition": {"fieldCode": "VEHICLE_TYPE", "operator": "IN", "value": "VAN"}, "applies": true},
+    {"name": "legacy unknown fieldCode", "controller": "VEHICLE_TYPE", "answer": "VAN", "condition": {"fieldCode": "NO_SUCH_FIELD", "operator": "EQUALS", "value": "VAN"}, "applies": false},
+    {"name": "legacy blank fieldCode always applies", "controller": "VEHICLE_TYPE", "condition": {"fieldCode": "", "operator": "EQUALS", "value": "VAN"}, "applies": true},
+    {"name": "legacy missing value with NOT_EQUALS", "controller": "VEHICLE_TYPE", "answer": "VAN", "condition": {"fieldCode": "VEHICLE_TYPE", "operator": "NOT_EQUALS"}, "applies": true}
+  ],
+  "definition": [
+    {"name": "valid boolean", "condition": {"fieldCode": "HAS_VEHICLE", "operator": "EQUALS", "value": true}, "error": null},
+    {"name": "valid default operator", "condition": {"fieldCode": "VEHICLE_TYPE", "value": "VAN"}, "error": null},
+    {"name": "valid multi-select", "condition": {"fieldCode": "LANGUAGES", "operator": "NOT_EQUALS", "value": ["EN"]}, "error": null},
+    {"name": "unsupported operator", "condition": {"fieldCode": "HAS_VEHICLE", "operator": "IN", "value": true}, "error": "operator must be"},
+    {"name": "missing fieldCode", "condition": {"operator": "EQUALS", "value": true}, "error": "fieldCode is required"},
+    {"name": "missing value", "condition": {"fieldCode": "HAS_VEHICLE", "operator": "EQUALS"}, "error": "value is required"},
+    {"name": "null value", "condition": {"fieldCode": "HAS_VEHICLE", "operator": "EQUALS", "value": null}, "error": "value is required"},
+    {"name": "unknown fieldCode", "condition": {"fieldCode": "NO_SUCH_FIELD", "value": true}, "error": "does not match"},
+    {"name": "self reference", "condition": {"fieldCode": "NEW_FIELD", "value": true}, "error": "depend on itself"},
+    {"name": "boolean compared with string", "condition": {"fieldCode": "HAS_VEHICLE", "value": "true"}, "error": "does not match the type"},
+    {"name": "number compared with string", "condition": {"fieldCode": "YEARS", "value": "3"}, "error": "does not match the type"},
+    {"name": "select value not a choice", "condition": {"fieldCode": "VEHICLE_TYPE", "value": "BUS"}, "error": "does not match the type"},
+    {"name": "multi-select scalar", "condition": {"fieldCode": "LANGUAGES", "value": "EN"}, "error": "does not match the type"},
+    {"name": "multi-select duplicate", "condition": {"fieldCode": "LANGUAGES", "value": ["EN", "EN"]}, "error": "does not match the type"},
+    {"name": "upload controller", "condition": {"fieldCode": "PHOTO", "value": "x"}, "error": "does not match the type"},
+    {"name": "cycle", "condition": {"fieldCode": "LOOP_BACK", "value": true}, "error": "cycle"},
+    {"name": "not an object", "condition": "HAS_VEHICLE", "error": "must be an object"}
+  ]
+}

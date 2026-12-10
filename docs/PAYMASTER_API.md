@@ -54,7 +54,7 @@ File status: `GENERATED`, `PAYMENT_PROCESSING`, `PAID` (every withdrawal in it p
 | `BANK_NOT_SRI_LANKA` | Account or bank not in LK |
 | `BANK_INACTIVE` / `BRANCH_INACTIVE` | Catalog bank or branch disabled |
 | `ACCOUNT_NUMBER_INVALID` | Not digits only, or longer than 10 (intrabank) / 16 (domestic) |
-| `ACCOUNT_HOLDER_NAME_INVALID` | Not writable in windows-1252 (e.g. Sinhala/Tamil letters), or has `|` |
+| `ACCOUNT_HOLDER_NAME_INVALID` | Anything but English letters, digits, spaces and `. ' -` (e.g. Sinhala/Tamil letters) |
 | `SWIFT_CODE_INVALID` | Domestic with no Sri Lankan SWIFT (branch, then bank, then typed SWIFT) |
 
 **Intrabank** = catalog bank code `COMBANK` (or a typed bank whose SWIFT starts `CCEYLK`); everything else is **domestic**.
@@ -62,6 +62,8 @@ File status: `GENERATED`, `PAYMENT_PROCESSING`, `PAID` (every withdrawal in it p
 ## File format
 
 Pipe-separated, windows-1252, CRLF after every line, no BOM, amounts `#,##0.00`, text upper-cased.
+The bank accepts only letters, digits and spaces in the beneficiary name, so other characters become a space
+(`P.K.L.S. Dayananda` → `P K L S DAYANANDA`).
 
 - Intrabank (6): `account|amount|sender|beneficiary|purposeCode|purposeDescription`
 - Domestic (11): `account|amount|SWIFT|sender|beneficiary|holderName|WD{withdrawalId}|purposeCode|purposeDescription|NRM|SHA`

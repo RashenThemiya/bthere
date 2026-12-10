@@ -37,7 +37,7 @@ public final class PaymasterFormat {
                 ? List.of(t.accountNumber(), amount(t.amount()), up(texts.sender()), up(texts.beneficiary()),
                           up(texts.purposeCode()), up(texts.purposeDescription()))
                 : List.of(t.accountNumber(), amount(t.amount()), up(t.swiftCode()), up(texts.sender()),
-                          up(texts.beneficiary()), up(t.holderName()), up(t.reference()), up(texts.purposeCode()),
+                          up(texts.beneficiary()), beneficiaryName(t.holderName()), up(t.reference()), up(texts.purposeCode()),
                           up(texts.purposeDescription()), "NRM", "SHA");
         return String.join("|", fields);
     }
@@ -74,6 +74,15 @@ public final class PaymasterFormat {
     /** e.g. "BTHERE Payout -10Dec26-7-1.txt" (prefix, day, export id, file number). */
     public static String fileName(String prefix, LocalDate day, long exportId, int sequence) {
         return prefix + " -" + DAY.format(day) + "-" + exportId + "-" + sequence + ".txt";
+    }
+
+    /**
+     * The bank accepts only letters, digits and spaces in the beneficiary name: "P.K.L.S. Dayananda" becomes
+     * "P K L S DAYANANDA". Empty when nothing is left.
+     */
+    public static String beneficiaryName(String v) {
+        if (v == null) return "";
+        return String.join(" ", v.replaceAll("[^A-Za-z0-9]+", " ").trim().split(" +")).toUpperCase(Locale.ENGLISH);
     }
 
     /** Safe to write as a field: not blank, no pipe or line break, and encodable in windows-1252. */

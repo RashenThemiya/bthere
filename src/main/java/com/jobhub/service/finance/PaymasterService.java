@@ -351,7 +351,8 @@ public class PaymasterService {
                 int max = intrabank ? PaymasterFormat.INTRABANK_ACCOUNT_MAX : PaymasterFormat.DOMESTIC_ACCOUNT_MAX;
                 if (accountNumber == null || !PaymasterFormat.DIGITS.matcher(accountNumber).matches() || accountNumber.length() > max)
                     mine.add(problem(id, "ACCOUNT_NUMBER_INVALID", "Account number must be digits only, at most " + max));
-                if (!PaymasterFormat.safeText(holder))
+                if (!PaymasterFormat.safeText(holder) || PaymasterFormat.beneficiaryName(holder).isEmpty()
+                        || !holder.matches("[A-Za-z0-9 .'-]+"))
                     mine.add(problem(id, "ACCOUNT_HOLDER_NAME_INVALID", "Account holder name must use English letters"));
                 if (!intrabank && (swift == null || !PaymasterFormat.LK_SWIFT.matcher(swift).matches()))
                     mine.add(problem(id, "SWIFT_CODE_INVALID", "The bank has no valid Sri Lankan SWIFT code"));

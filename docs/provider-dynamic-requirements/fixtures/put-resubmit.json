@@ -1,0 +1,63 @@
+{
+  "_note": "RESUBMIT sends an identical REJECTED answer back to review. On any other status it is a no-op. A changed value needs no action.",
+  "before": {
+    "submissionId": 303,
+    "assignmentId": 14,
+    "fieldId": 48,
+    "fieldCode": "RIDE_NORMAL_VEHICLE_PLATE",
+    "fieldLabel": "Vehicle number plate",
+    "value": "WP CAB-0000",
+    "verificationStatus": "REJECTED",
+    "reviewedBy": 9,
+    "reviewedAt": "2026-12-01T09:30:00",
+    "reviewNote": "Plate is not readable",
+    "reuseScope": "ASSIGNMENT",
+    "reused": false,
+    "sourceAssignmentId": 14,
+    "valueSource": "MANUAL",
+    "profileField": null,
+    "readOnly": false
+  },
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/providers/me/services/14/submissions",
+    "headers": {
+      "If-Match": "\"5\""
+    },
+    "body": {
+      "submissions": [
+        {
+          "fieldId": 48,
+          "value": "WP CAB-0000",
+          "action": "RESUBMIT"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"6\""
+    },
+    "body": [
+      {
+        "submissionId": 303,
+        "assignmentId": 14,
+        "fieldId": 48,
+        "fieldCode": "RIDE_NORMAL_VEHICLE_PLATE",
+        "fieldLabel": "Vehicle number plate",
+        "value": "WP CAB-0000",
+        "verificationStatus": "PENDING",
+        "reviewedBy": null,
+        "reviewedAt": null,
+        "reviewNote": null,
+        "reuseScope": "ASSIGNMENT",
+        "reused": false,
+        "sourceAssignmentId": 14,
+        "valueSource": "MANUAL",
+        "profileField": null,
+        "readOnly": false
+      }
+    ]
+  }
+}

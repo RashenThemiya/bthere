@@ -1,0 +1,660 @@
+{
+  "_source": "GET /api/v1/provider-types/2/onboarding-schema on the deployed API, 2026-12-10; icon URLs replaced",
+  "response": {
+    "serviceTypeId": 2,
+    "serviceName": "Ride",
+    "serviceSetup": {
+      "serviceTypeId": 2,
+      "name": "Ride",
+      "description": "Book normal passenger rides, care-related journeys and owner-accompanied pet rides. Choose a suitable vehicle and see the applicable fare before booking.",
+      "iconUrl": "https://example.invalid/service-icons/example.png",
+      "status": "ACTIVE",
+      "availabilityEnabled": false,
+      "serviceAreasEnabled": true,
+      "optionsRequired": true,
+      "minimumOptionSelections": 1,
+      "maximumOptionSelections": 3,
+      "documents": [
+        {
+          "documentTypeId": 1,
+          "documentTypeName": "Provider photograph",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "PROVIDER_PHOTO",
+          "captureConfig": {
+            "guideType": "PORTRAIT",
+            "preferredOrientation": "PORTRAIT",
+            "suggestedAspectRatio": 0.75,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 2,
+          "documentTypeName": "NIC - Front",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "NIC_FRONT",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 3,
+          "documentTypeName": "NIC - Back",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "NIC_BACK",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 4,
+          "documentTypeName": "Provider police report",
+          "optionId": 3,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "POLICE_REPORT",
+          "captureConfig": {
+            "guideType": "FULL_PAGE",
+            "preferredOrientation": "PORTRAIT",
+            "suggestedAspectRatio": 0.707,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 6,
+          "documentTypeName": "Driving licence - Front",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "DRIVING_LICENCE_FRONT",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 6,
+          "documentTypeName": "Driving licence - Front",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "DRIVING_LICENCE_FRONT",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 7,
+          "documentTypeName": "Vehicle registration",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "VEHICLE_REGISTRATION",
+          "captureConfig": {
+            "guideType": "DOCUMENT",
+            "preferredOrientation": "ANY",
+            "suggestedAspectRatio": null,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 7,
+          "documentTypeName": "Vehicle registration",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "VEHICLE_REGISTRATION",
+          "captureConfig": {
+            "guideType": "DOCUMENT",
+            "preferredOrientation": "ANY",
+            "suggestedAspectRatio": null,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 8,
+          "documentTypeName": "Driving licence - Back",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "DRIVING_LICENCE_BACK",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 8,
+          "documentTypeName": "Driving licence - Back",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "DRIVING_LICENCE_BACK",
+          "captureConfig": {
+            "guideType": "ID_CARD",
+            "preferredOrientation": "LANDSCAPE",
+            "suggestedAspectRatio": 1.586,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 9,
+          "documentTypeName": "Vehicle insurance",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "VEHICLE_INSURANCE",
+          "captureConfig": {
+            "guideType": "DOCUMENT",
+            "preferredOrientation": "ANY",
+            "suggestedAspectRatio": null,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 9,
+          "documentTypeName": "Vehicle insurance",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "VEHICLE_INSURANCE",
+          "captureConfig": {
+            "guideType": "DOCUMENT",
+            "preferredOrientation": "ANY",
+            "suggestedAspectRatio": null,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 10,
+          "documentTypeName": "Vehicle revenue licence",
+          "optionId": null,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "VEHICLE_REVENUE_LICENCE",
+          "captureConfig": {
+            "guideType": "DOCUMENT",
+            "preferredOrientation": "ANY",
+            "suggestedAspectRatio": null,
+            "allowFreeCrop": true
+          }
+        },
+        {
+          "documentTypeId": 10,
+          "documentTypeName": "Vehicle revenue licence",
+          "optionId": 4,
+          "required": true,
+          "requiresApproval": true,
+          "documentTypeCode": "VEHICLE_REVENUE_LICENCE",
+          "captureConfig": {
+            "guideType": "DOCUMENT",
+            "preferredOrientation": "ANY",
+            "suggestedAspectRatio": null,
+            "allowFreeCrop": true
+          }
+        }
+      ],
+      "skills": [],
+      "certificates": {
+        "level": "DISABLED",
+        "requiresApproval": false
+      },
+      "education": {
+        "level": "DISABLED",
+        "requiresApproval": false
+      },
+      "icon": {
+        "key": "service-icons/example.png",
+        "url": "https://example.invalid/service-icons/example.png"
+      },
+      "coverImage": {
+        "key": "service-icons/example.png",
+        "url": "https://example.invalid/service-icons/example.png",
+        "altText": "Ride service illustration",
+        "displayOrder": 0
+      },
+      "gallery": [],
+      "responsibilities": [
+        {
+          "responsibleParty": "PROVIDER",
+          "title": "Arrive and identify yourself",
+          "description": "Attend the agreed location and time, identify yourself and communicate delays.",
+          "required": true,
+          "displayOrder": 0
+        },
+        {
+          "responsibleParty": "PROVIDER",
+          "title": "Provide only the agreed service",
+          "description": "Provide the agreed transport and respect customer privacy. Do not represent unverified qualifications or capabilities.",
+          "required": true,
+          "displayOrder": 1
+        },
+        {
+          "responsibleParty": "CUSTOMER",
+          "title": "Provide accurate booking information",
+          "description": "Provide accurate contact, location and access details, and arrange any necessary permissions and accompaniment.",
+          "required": true,
+          "displayOrder": 2
+        },
+        {
+          "responsibleParty": "PLATFORM",
+          "title": "Review submitted evidence",
+          "description": "Review submitted provider evidence and provide the published support and cancellation process.",
+          "required": true,
+          "displayOrder": 3
+        }
+      ],
+      "mapMarkerIcon": null
+    },
+    "commonFields": [],
+    "options": [
+      {
+        "optionId": 4,
+        "code": "CARE_RIDE",
+        "name": "Care Ride",
+        "fields": [
+          {
+            "fieldId": 5,
+            "serviceTypeId": 2,
+            "optionId": 4,
+            "optionIds": [
+              4
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "RIDE_CARE_VEHICLE_TYPE",
+            "label": "Vehicle type",
+            "description": "Vehicle category actually used for this option. Review against the vehicle documents.",
+            "fieldType": "SELECT",
+            "required": true,
+            "requiresApproval": true,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": [
+              {
+                "value": "CAR",
+                "label": "Car",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              },
+              {
+                "value": "VAN",
+                "label": "Van",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              }
+            ],
+            "condition": null,
+            "displayOrder": 2,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": true,
+            "filterOperator": "IN",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 2,
+            "configurationScope": "SHARED_OPTION"
+          },
+          {
+            "fieldId": 7,
+            "serviceTypeId": 1,
+            "optionId": 4,
+            "optionIds": [
+              4
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "CG_CARE_RIDE_VEHICLE_TYPE",
+            "label": "Vehicle type",
+            "description": "Vehicle category actually used for this option. Review against the vehicle documents.",
+            "fieldType": "SELECT",
+            "required": true,
+            "requiresApproval": true,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": [
+              {
+                "value": "CAR",
+                "label": "Car",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              },
+              {
+                "value": "VAN",
+                "label": "Van",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              }
+            ],
+            "condition": null,
+            "displayOrder": 4,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": true,
+            "filterOperator": "IN",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 1,
+            "configurationScope": "SHARED_OPTION"
+          }
+        ]
+      },
+      {
+        "optionId": 3,
+        "code": "NORMAL_RIDE",
+        "name": "Normal Ride",
+        "fields": [
+          {
+            "fieldId": 4,
+            "serviceTypeId": 2,
+            "optionId": 3,
+            "optionIds": [
+              3
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "RIDE_NORMAL_VEHICLE_TYPE",
+            "label": "Vehicle type",
+            "description": "Vehicle category actually used for this option. Review against the vehicle documents.",
+            "fieldType": "SELECT",
+            "required": true,
+            "requiresApproval": true,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": [
+              {
+                "value": "BIKE",
+                "label": "Bike",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              },
+              {
+                "value": "THREE_WHEELER",
+                "label": "Three-wheeler",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              },
+              {
+                "value": "CAR",
+                "label": "Car",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              },
+              {
+                "value": "VAN",
+                "label": "Van",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              }
+            ],
+            "condition": null,
+            "displayOrder": 1,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": true,
+            "filterOperator": "IN",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 2,
+            "configurationScope": "SHARED_OPTION"
+          },
+          {
+            "fieldId": 48,
+            "serviceTypeId": 2,
+            "optionId": 3,
+            "optionIds": [
+              3
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "RIDE_NORMAL_VEHICLE_PLATE",
+            "label": "Vehicle number plate",
+            "description": "Registration number shown on the vehicle, e.g. CAB-1234. Must match the vehicle registration document. Shown to riders so they can identify the vehicle.",
+            "fieldType": "TEXT",
+            "required": true,
+            "requiresApproval": true,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": null,
+            "condition": null,
+            "displayOrder": 2,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": false,
+            "filterOperator": null,
+            "icon": null,
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 2,
+            "configurationScope": "SHARED_OPTION"
+          },
+          {
+            "fieldId": 49,
+            "serviceTypeId": 2,
+            "optionId": 3,
+            "optionIds": [
+              3
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "RIDE_NORMAL_VEHICLE_MODEL",
+            "label": "Vehicle make and model",
+            "description": "For example Toyota Aqua, Bajaj RE or Honda Dio. Shown to riders.",
+            "fieldType": "TEXT",
+            "required": true,
+            "requiresApproval": true,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": null,
+            "condition": null,
+            "displayOrder": 3,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": false,
+            "filterOperator": null,
+            "icon": null,
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 2,
+            "configurationScope": "SHARED_OPTION"
+          },
+          {
+            "fieldId": 50,
+            "serviceTypeId": 2,
+            "optionId": 3,
+            "optionIds": [
+              3
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "RIDE_NORMAL_VEHICLE_COLOUR",
+            "label": "Vehicle colour",
+            "description": "Main body colour of the vehicle. Shown to riders.",
+            "fieldType": "TEXT",
+            "required": true,
+            "requiresApproval": false,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": null,
+            "condition": null,
+            "displayOrder": 4,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": false,
+            "filterOperator": null,
+            "icon": null,
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 2,
+            "configurationScope": "SHARED_OPTION"
+          },
+          {
+            "fieldId": 51,
+            "serviceTypeId": 2,
+            "optionId": 3,
+            "optionIds": [
+              3
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "RIDE_NORMAL_PASSENGER_SEATS",
+            "label": "Passenger seats",
+            "description": "Number of passenger seats, excluding the driver. Review against the vehicle registration.",
+            "fieldType": "NUMBER",
+            "required": true,
+            "requiresApproval": true,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": null,
+            "condition": null,
+            "displayOrder": 5,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": false,
+            "filterOperator": null,
+            "icon": null,
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 2,
+            "configurationScope": "SHARED_OPTION"
+          }
+        ]
+      },
+      {
+        "optionId": 5,
+        "code": "PET_RIDE",
+        "name": "Pet Ride",
+        "fields": [
+          {
+            "fieldId": 6,
+            "serviceTypeId": 2,
+            "optionId": 5,
+            "optionIds": [
+              5
+            ],
+            "scope": "PROVIDER_REQUIREMENT",
+            "reuseScope": "ASSIGNMENT",
+            "code": "RIDE_PET_VEHICLE_TYPE",
+            "label": "Vehicle type",
+            "description": "Vehicle category actually used for this option. Review against the vehicle documents.",
+            "fieldType": "SELECT",
+            "required": true,
+            "requiresApproval": true,
+            "minimumFiles": null,
+            "maximumFiles": null,
+            "maximumFileSizeMb": null,
+            "allowedFileTypes": [],
+            "options": [
+              {
+                "value": "CAR",
+                "label": "Car",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              },
+              {
+                "value": "VAN",
+                "label": "Van",
+                "icon": {
+                  "key": "service-icons/example.png",
+                  "url": "https://example.invalid/service-icons/example.png"
+                }
+              }
+            ],
+            "condition": null,
+            "displayOrder": 3,
+            "version": 1,
+            "status": "ACTIVE",
+            "customerVisible": true,
+            "searchable": true,
+            "filterOperator": "IN",
+            "icon": {
+              "key": "service-icons/example.png",
+              "url": "https://example.invalid/service-icons/example.png"
+            },
+            "valueSource": "MANUAL",
+            "profileField": null,
+            "defaultValue": null,
+            "ownerServiceTypeId": 2,
+            "configurationScope": "SHARED_OPTION"
+          }
+        ]
+      }
+    ]
+  }
+}

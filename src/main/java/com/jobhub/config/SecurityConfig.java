@@ -47,8 +47,10 @@ public class SecurityConfig {
         configuration.setAllowedHeaders(List.of(
                 HttpHeaders.CONTENT_TYPE,
                 HttpHeaders.AUTHORIZATION,
-                "Idempotency-Key"
+                "Idempotency-Key",
+                HttpHeaders.IF_MATCH
         ));
+        configuration.setExposedHeaders(List.of(HttpHeaders.ETAG));
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

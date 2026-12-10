@@ -1,0 +1,168 @@
+{
+  "_note": "RFC 9457 problem bodies. Branch on status and code; detail text is for display and may change. 400s from this endpoint carry no code.",
+  "examples": [
+    {
+      "case": "stale If-Match on a request that changes something",
+      "status": 412,
+      "body": {
+        "type": "about:blank",
+        "title": "Precondition Failed",
+        "status": 412,
+        "detail": "The answers changed since they were read; reload them and retry",
+        "instance": "/api/v1/providers/me/services/14/submissions",
+        "code": "SUBMISSIONS_CHANGED"
+      }
+    },
+    {
+      "case": "simultaneous first save without If-Match",
+      "status": 409,
+      "body": {
+        "type": "about:blank",
+        "title": "Resource conflict",
+        "status": 409,
+        "detail": "The answers changed since they were read; reload them and retry",
+        "instance": "/api/v1/providers/me/services/14/submissions",
+        "code": "SUBMISSIONS_CONFLICT"
+      }
+    },
+    {
+      "case": "registration administratively inactive",
+      "status": 403,
+      "body": {
+        "type": "about:blank",
+        "title": "Forbidden",
+        "status": 403,
+        "detail": "This service registration is restricted and cannot be changed",
+        "instance": "/api/v1/providers/me/services/14/submissions",
+        "code": "REGISTRATION_RESTRICTED"
+      }
+    },
+    {
+      "case": "field affects a suspended/inactive option",
+      "status": 403,
+      "body": {
+        "type": "about:blank",
+        "title": "Forbidden",
+        "status": 403,
+        "detail": "This service option is restricted and its information cannot be changed",
+        "instance": "/api/v1/providers/me/services/14/submissions",
+        "code": "OPTION_RESTRICTED"
+      }
+    },
+    {
+      "case": "unrecognised registration or option status",
+      "status": 403,
+      "body": {
+        "type": "about:blank",
+        "title": "Forbidden",
+        "status": 403,
+        "detail": "This registration's status does not allow changes",
+        "instance": "/api/v1/providers/me/services/14/submissions",
+        "code": "REGISTRATION_STATUS_UNKNOWN"
+      }
+    },
+    {
+      "case": "profile-derived field in PUT",
+      "status": 400,
+      "body": {
+        "type": "about:blank",
+        "title": "Invalid request value",
+        "status": 400,
+        "detail": "This field uses your provider profile; update the profile instead of submitting a duplicate answer",
+        "instance": "/api/v1/providers/me/services/14/submissions"
+      }
+    },
+    {
+      "case": "CLEAR with a value",
+      "status": 400,
+      "body": {
+        "type": "about:blank",
+        "title": "Invalid request value",
+        "status": 400,
+        "detail": "CLEAR must not include a value",
+        "instance": "/api/v1/providers/me/services/14/submissions"
+      }
+    },
+    {
+      "case": "unknown action",
+      "status": 400,
+      "body": {
+        "type": "about:blank",
+        "title": "Invalid request value",
+        "status": 400,
+        "detail": "Action must be SET, RESUBMIT, OVERRIDE or CLEAR",
+        "instance": "/api/v1/providers/me/services/14/submissions"
+      }
+    },
+    {
+      "case": "missing or null value without CLEAR",
+      "status": 400,
+      "body": {
+        "type": "about:blank",
+        "title": "Invalid request value",
+        "status": 400,
+        "detail": "Languages cannot be null",
+        "instance": "/api/v1/providers/me/services/14/submissions"
+      }
+    },
+    {
+      "case": "required text blank",
+      "status": 400,
+      "body": {
+        "type": "about:blank",
+        "title": "Invalid request value",
+        "status": 400,
+        "detail": "Experience is required",
+        "instance": "/api/v1/providers/me/services/14/submissions"
+      }
+    },
+    {
+      "case": "required MULTI_SELECT empty",
+      "status": 400,
+      "body": {
+        "type": "about:blank",
+        "title": "Invalid request value",
+        "status": 400,
+        "detail": "Languages requires at least one selection",
+        "instance": "/api/v1/providers/me/services/14/submissions"
+      }
+    },
+    {
+      "case": "duplicate selection",
+      "status": 400,
+      "body": {
+        "type": "about:blank",
+        "title": "Invalid request value",
+        "status": 400,
+        "detail": "Languages contains a duplicate selection",
+        "instance": "/api/v1/providers/me/services/14/submissions"
+      }
+    },
+    {
+      "case": "malformed If-Match",
+      "status": 400,
+      "body": {
+        "type": "about:blank",
+        "title": "Invalid request value",
+        "status": 400,
+        "detail": "If-Match must be the ETag returned by the submissions GET or PUT",
+        "instance": "/api/v1/providers/me/services/14/submissions"
+      }
+    },
+    {
+      "case": "missing fieldId (bean validation)",
+      "status": 400,
+      "body": {
+        "type": "about:blank",
+        "title": "Validation failed",
+        "status": 400,
+        "detail": "The request contains invalid fields",
+        "instance": "/api/v1/providers/me/services/14/submissions",
+        "code": "VALIDATION_FAILED",
+        "errors": {
+          "submissions[0].fieldId": "must not be null"
+        }
+      }
+    }
+  ]
+}

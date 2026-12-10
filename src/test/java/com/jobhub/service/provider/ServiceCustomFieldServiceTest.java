@@ -18,6 +18,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -151,6 +152,7 @@ class ServiceCustomFieldServiceTest {
     @BeforeEach
     void typeExists() {
         lenient().when(typeRepository.findById(1L)).thenReturn(Optional.of(new ServiceProviderType()));
+        lenient().when(assignmentRepository.bumpSubmissionRevision(any(), anyLong())).thenReturn(1);
         activeOption(12L);
         activeOption(13L);
     }
@@ -255,6 +257,10 @@ class ServiceCustomFieldServiceTest {
                  "minimumFiles":0,"maximumFiles":3,"allowedFileTypes":["JPG","PNG"],
                  "condition":{"fieldCode":"HAS_VEHICLE","operator":"EQUALS","value":true}}
                 """, ServiceCustomFieldRequest.class);
+        var controller = new ServiceCustomField();
+        controller.setFieldId(30L); controller.setServiceProviderTypeId(1L); controller.setScope("PROVIDER_REQUIREMENT");
+        controller.setStatus("ACTIVE"); controller.setCode("HAS_VEHICLE"); controller.setFieldType("BOOLEAN");
+        when(fieldRepository.findAllByServiceProviderTypeIdOrderByDisplayOrderAscLabelAsc(1L)).thenReturn(List.of(controller));
         when(fieldRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         assertThat(service.create(1L, request).customerVisible()).isTrue();
 
