@@ -157,10 +157,25 @@ public class ProviderServiceApprovalService {
                 .containsAll(requiredDocumentTypeIds(assignment));
     }
 
+    /** Review gate for v2 options; accepting an option cannot expose unapproved evidence. */
+    public boolean enrollmentEvidenceApproved(ServiceProviderTypeAssignment assignment) {
+        return documentsComplete(assignment) && skillsComplete(assignment) && certificatesComplete(assignment)
+                && educationComplete(assignment) && availabilityComplete(assignment)
+                && serviceAreasComplete(assignment) && customRequirementsComplete(assignment);
+    }
+
     private Set<Long> selectedOptionIds(Long assignmentId) {
-        return providerOptionRepository.findAllByAssignmentId(assignmentId).stream()
+        return effectiveApprovalOptions(assignmentId).stream()
                 .map(ProviderServiceOption::getOptionId)
                 .collect(java.util.stream.Collectors.toSet());
+    }
+
+    /** V2 additions are reviewed independently of an already approved sibling. Legacy rows are unchanged. */
+    private List<ProviderServiceOption> effectiveApprovalOptions(Long assignmentId) {
+        var selected = providerOptionRepository.findAllByAssignmentId(assignmentId);
+        boolean hasApproved = selected.stream().anyMatch(o -> "APPROVED".equals(o.getVerificationStatus()));
+        return !hasApproved ? selected : selected.stream().filter(o -> o.getInitialSubmissionId() == null
+                || "APPROVED".equals(o.getVerificationStatus())).toList();
     }
 
     public boolean skillsComplete(ServiceProviderTypeAssignment assignment) {
@@ -212,15 +227,12 @@ public class ProviderServiceApprovalService {
                 .findAllByAssignmentIdAndScheduleTypeOrderByDayOfWeekAscStartTimeAsc(
                         assignment.getAssignmentId(), "WEEKLY").isEmpty();
         if (parentComplete) return true;
-        var selected = providerOptionRepository.findAllByAssignmentId(assignment.getAssignmentId());
+        var selected = effectiveApprovalOptions(assignment.getAssignmentId());
         return !selected.isEmpty() && selected.stream().allMatch(option -> option.getScheduleAnyDay() != null);
     }
 
     public boolean serviceAreasComplete(ServiceProviderTypeAssignment assignment) {
-        Set<Long> selectedOptionIds = providerOptionRepository
-                .findAllByAssignmentId(assignment.getAssignmentId()).stream()
-                .map(ProviderServiceOption::getOptionId)
-                .collect(java.util.stream.Collectors.toSet());
+        Set<Long> selectedOptionIds = selectedOptionIds(assignment.getAssignmentId());
         if (selectedOptionIds.isEmpty()) return true;
 
         return optionRepository.findAllByOptionIdInAndServiceProviderTypeIdAndStatus(
@@ -248,10 +260,7 @@ public class ProviderServiceApprovalService {
     }
 
     public boolean customRequirementsComplete(ServiceProviderTypeAssignment assignment) {
-        Set<Long> selectedOptions = providerOptionRepository
-                .findAllByAssignmentId(assignment.getAssignmentId()).stream()
-                .map(ProviderServiceOption::getOptionId)
-                .collect(java.util.stream.Collectors.toSet());
+        Set<Long> selectedOptions = selectedOptionIds(assignment.getAssignmentId());
         Map<Long, ServiceCustomField> definitions = new java.util.LinkedHashMap<>();
         customFieldRepository.findAllByServiceProviderTypeIdAndScopeAndStatusOrderByDisplayOrderAscLabelAsc(
                         assignment.getServiceProviderTypeId(), "PROVIDER_REQUIREMENT", "ACTIVE")

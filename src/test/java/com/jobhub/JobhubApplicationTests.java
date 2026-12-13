@@ -61,6 +61,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class JobhubApplicationTests {
+    // This HTTP/security suite intentionally disables the database; real submission transactions have their own integration suite.
+    @MockitoBean private com.jobhub.service.provider.RegistrationSubmissionService registrationSubmissions;
+    @MockitoBean private com.jobhub.service.provider.RegistrationSubmissionStore registrationSubmissionStore;
     @MockitoBean private com.jobhub.repository.provider.ProviderOptionAvailabilityRepository providerOptionAvailabilityRepository;
     @MockitoBean private com.jobhub.repository.finance.BankRepository banks;
     @MockitoBean private com.jobhub.repository.finance.GenieCustomerRepository genieCustomers;

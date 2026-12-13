@@ -51,6 +51,18 @@ public class S3PrivateDocumentService {
         String contentType = file.getContentType().toLowerCase();
         String key = prefix
                 + UUID.randomUUID() + EXTENSIONS.get(contentType);
+        return uploadRegistrationObject(key, file);
+    }
+
+    /** Internal entry point for durably reserved registration keys and existing flat private-document uploads. */
+    public FileUploadResponse uploadRegistrationObject(String key, MultipartFile file) {
+        validate(file);
+        if (!key.matches("providers/[0-9]+/documents/registration/[a-f0-9-]+/[a-f0-9-]+\\.(pdf|jpg|png|webp)")) {
+            // Normal document uploads retain their original flat namespace.
+            if (!key.matches("(?:providers|customers)/[0-9]+/documents/[a-f0-9-]+\\.(pdf|jpg|png|webp)"))
+                throw new IllegalArgumentException("Invalid private upload key");
+        }
+        String contentType = file.getContentType().toLowerCase(java.util.Locale.ROOT);
         try {
             s3Client.putObject(
                     PutObjectRequest.builder()
@@ -70,6 +82,14 @@ public class S3PrivateDocumentService {
                 contentType,
                 file.getSize()
         );
+    }
+
+    /** Only unused, tracked registration objects may be passed by the cleanup worker. */
+    public void deleteRegistrationObject(String key) {
+        if (key == null || !key.matches("providers/[0-9]+/documents/registration/[a-f0-9-]+/[a-f0-9-]+\\.(pdf|jpg|png|webp)"))
+            throw new IllegalArgumentException("Invalid registration cleanup key");
+        s3Client.deleteObject(software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder()
+                .bucket(requireBucket()).key(key).build());
     }
 
     public PresignedUrlResponse createViewUrl(AuthenticatedUser user, String key) {

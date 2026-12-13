@@ -14,6 +14,9 @@ import java.time.LocalDateTime;
         @UniqueConstraint(name = "uk_provider_shared_option", columnNames = {"provider_id", "option_id"})})
 @Getter @Setter @NoArgsConstructor
 public class ProviderServiceOption extends AuditedEntity {
+    /** Non-null only for explicit v2 enrollment; pending siblings must not revoke an approved option's service. */
+    @Column(length = 36)
+    private String initialSubmissionId;
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long providerOptionId;
     private Long assignmentId;

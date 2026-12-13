@@ -64,6 +64,23 @@ public class ProviderQualificationService {
         return skillResponses(assignmentId, configuredSkills(assignment));
     }
 
+    /** Initial enrollment may fill missing skills without resetting any existing reviewed row. */
+    @Transactional
+    public void addEnrollmentSkills(Long userId,Long assignmentId,UpdateProviderSkillsRequest request) {
+        var assignment=ownedAssignment(userId,assignmentId);
+        RegistrationEditGuard.requireAssignmentEditable(assignment);
+        Set<Long> ids=new HashSet<>(request.skillIds());
+        if(ids.size()!=request.skillIds().size()) throw new IllegalArgumentException("Skills cannot contain duplicates");
+        var configured=configuredSkills(assignment);
+        if(!configured.keySet().containsAll(ids)) throw new IllegalArgumentException("Skill is not configured for this service");
+        var existing=providerSkillRepository.findAllByAssignmentId(assignmentId).stream().map(ProviderServiceSkill::getSkillId)
+                .collect(java.util.stream.Collectors.toSet());
+        for(Long id:ids) if(!existing.contains(id)) {
+            var row=new ProviderServiceSkill(); row.setAssignmentId(assignmentId); row.setSkillId(id);
+            row.setVerificationStatus(configured.get(id).isRequiresApproval()?"PENDING":"APPROVED"); providerSkillRepository.save(row);
+        }
+    }
+
     @Transactional
     public ProfessionalCertificateResponse addCertificate(
             Long userId, Long assignmentId, ProfessionalCertificateRequest request

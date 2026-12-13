@@ -201,6 +201,28 @@ public class ServiceCustomFieldService {
         return saveSubmissions(userId, assignmentId, request, null).submissions();
     }
 
+    /** Strict validation for explicit enrollment, including unreviewed historical answers reused by a legacy resume. */
+    @Transactional(readOnly = true)
+    public void validateEnrollmentAnswers(Long userId,Long assignmentId,ProviderCustomSubmissionRequest request,
+                                          Set<Long> enrolledOptions) {
+        var assignment=ownedAssignment(userId,assignmentId);
+        var selected=providerOptionRepository.findAllByAssignmentId(assignmentId).stream()
+                .map(ProviderServiceOption::getOptionId).collect(java.util.stream.Collectors.toSet());
+        for(var entry:request.submissions()) {
+            var field=fieldRepository.findById(entry.fieldId()).orElseThrow(() -> new IllegalArgumentException("Custom field does not exist"));
+            validateProviderField(userId,assignment,selected,field,entry.value());
+        }
+        // Legacy save permits identical historical values as no-ops. Explicit enrollment must not treat an invalid
+        // unreviewed historical answer as a newly complete application. Reviewed shared evidence remains reusable.
+        for(var answer:submissionRepository.findAllByAssignmentId(assignmentId)) {
+            if("APPROVED".equals(answer.getVerificationStatus())) continue;
+            var field=fieldRepository.findById(answer.getFieldId()).orElse(null);
+            if(field!=null && "ACTIVE".equals(field.getStatus()) && PROVIDER_REQUIREMENT.equals(field.getScope())
+                    && field.appliesToOptions(enrolledOptions) && !field.isProfileBacked())
+                validateValue(userId,field,read(answer.getValueJson()));
+        }
+    }
+
     /**
      * Applies only real changes. An identical answer keeps its status and review metadata and triggers no approval
      * refresh. When anything is written, expectedRevision (from If-Match) must still be current, else 412.

@@ -207,6 +207,32 @@ public class ServiceOptionService {
                 registration.getProviderStatus(), registration.getAdminStatus(), registration.getVerificationStatus());
     }
 
+    /** Additive enrollment: historical/inactive sibling options are neither revalidated nor replaced. */
+    @Transactional
+    public void addEnrollmentOptions(Long userId,Long assignmentId,Collection<Long> optionIds) {
+        var assignment=ownedAssignment(userId,assignmentId);
+        RegistrationEditGuard.requireAssignmentEditable(assignment);
+        var current=providerOptionRepository.findAllByAssignmentId(assignmentId);
+        Set<Long> combined=current.stream().map(ProviderServiceOption::getOptionId)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        combined.addAll(optionIds);
+        validateSelectionCount(requireType(assignment.getServiceProviderTypeId()),combined.size());
+        for(Long id:optionIds) {
+            optionRepository.findById(id).filter(o -> o.activeForService(assignment.getServiceProviderTypeId()))
+                    .orElseThrow(() -> new IllegalArgumentException("Option is unavailable for this service"));
+            var old=providerOptionRepository.findByProviderIdAndOptionId(assignment.getServiceProviderId(),id);
+            if(old.isPresent()) {
+                if(!assignmentId.equals(old.get().getAssignmentId())) throw new ConflictException("Shared option belongs to another registration");
+                RegistrationEditGuard.requireOptionsEditable(assignment,List.of(old.get()));
+                continue;
+            }
+            var option=new ProviderServiceOption(); option.setAssignmentId(assignmentId);
+            option.setProviderId(assignment.getServiceProviderId()); option.setOptionId(id);
+            option.setProviderStatus("ACTIVE"); option.setAdminStatus("PENDING"); option.setVerificationStatus("PENDING");
+            providerOptionRepository.save(option);
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<ProviderServiceOptionResponse> getProviderOptions(Long userId, Long assignmentId) {
         ownedAssignment(userId, assignmentId);
@@ -227,6 +253,10 @@ public class ServiceOptionService {
         item = providerOptionRepository.save(item);
         ServiceProviderTypeAssignment assignment = assignmentRepository
                 .findById(item.getAssignmentId()).orElseThrow();
+        if(item.getInitialSubmissionId()!=null && "APPROVED".equals(status)
+                && !approvalService.enrollmentEvidenceApproved(assignment))
+            throw new ConflictException("Approve the option's required evidence before approving its registration",
+                    "REGISTRATION_EVIDENCE_PENDING");
         approvalService.refreshProviderApprovals(assignment.getServiceProviderId());
         return providerOptionResponse(item, optionRepository.findById(item.getOptionId()).orElse(null));
     }
