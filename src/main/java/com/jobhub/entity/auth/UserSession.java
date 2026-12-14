@@ -30,5 +30,10 @@ public class UserSession extends CreatedEntity {
     private LocalDateTime expiresAt;
     private LocalDateTime lastUsedAt;
     private LocalDateTime revokedAt;
+    /** Fresh phone possession proof for initial password setup; refresh must never renew this timestamp. */
+    private LocalDateTime phoneOtpVerifiedAt;
+    @Column(length = 16)
+    private String phoneOtpVerifiedNumber;
+    private LocalDateTime phoneOtpSetupAuthorizedAt;
 }
 

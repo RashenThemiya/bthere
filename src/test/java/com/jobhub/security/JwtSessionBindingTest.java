@@ -77,4 +77,40 @@ class JwtSessionBindingTest {
         assertThat(principal.sessionId()).isNull();
         verify(sessions, never()).findById(any());
     }
+
+    @Test
+    void newProviderCannotBypassOnboardingButCanResumeIt() throws Exception {
+        user.setProviderOnboardingRequired(true);
+        assertPath("/api/v1/providers/me/services",403);
+        assertPath("/api/v1/providers/me/auth-onboarding",200);
+        assertPath("/api/v1/markets",200);
+        assertPath("/api/v1/me/password/setup/authorize",200);
+        assertPath("/api/v1/providers/me/profile",403);
+        user.setPhoneVerified(true); user.setPasswordHash("configured");
+        assertPath("/api/v1/providers/me/profile",200);
+        assertPath("/api/v1/providers/me/services",403);
+        user.setProviderOnboardingRequired(false);
+        assertPath("/api/v1/providers/me/services",200);
+    }
+
+    @Test
+    void legacyProviderAndCustomerAreExemptFromNewOnboardingGate() throws Exception {
+        assertPath("/api/v1/providers/me/services",200);
+        user.setProviderOnboardingRequired(true);
+        when(roles.findActiveRoleNamesByUserId(3L)).thenReturn(List.of("CUSTOMER"));
+        assertPath("/api/v1/customers/me/profile",200);
+    }
+
+    private void assertPath(String path,int status) throws Exception {
+        SecurityContextHolder.clearContext();
+        var request=new MockHttpServletRequest("GET",path);
+        request.addHeader("Authorization","Bearer "+jwt.createAccessToken(user,List.of("SERVICE_PROVIDER"),10L));
+        var response=new MockHttpServletResponse(); var chain=new MockFilterChain();
+        filter.doFilter(request,response,chain);
+        assertThat(response.getStatus()).isEqualTo(status);
+        if(status==403) {
+            assertThat(chain.getRequest()).isNull();
+            assertThat(response.getContentAsString()).contains("PROVIDER_ONBOARDING_REQUIRED");
+        } else assertThat(chain.getRequest()).isNotNull();
+    }
 }

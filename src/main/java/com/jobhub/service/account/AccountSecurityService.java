@@ -55,6 +55,7 @@ public class AccountSecurityService {
             throw new ConflictException("This account signs in without a password", "PASSWORD_NOT_SET");
         }
         reauthentication.verify(u, in.currentPassword(), ip, userAgent);
+        com.jobhub.service.auth.PasswordRules.validate(in.newPassword(),"newPassword");
         if (in.newPassword().isBlank()) {
             throw new InvalidFieldsException("New password must not be blank", "VALIDATION_FAILED",
                     Map.of("newPassword", "New password must not be blank"));

@@ -10,4 +10,5 @@ public record GoogleLoginRequest(
         @NotNull(message = "Account type is required")
         RegistrationType accountType
 ) {
+    @Override public String toString() { return "GoogleLoginRequest[REDACTED]"; }
 }

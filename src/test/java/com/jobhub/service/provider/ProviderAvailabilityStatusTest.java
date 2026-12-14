@@ -26,6 +26,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ProviderAvailabilityStatusTest {
+    @Mock private com.jobhub.repository.auth.UserRepository accountUsers;
     @Mock private ServiceProviderRepository serviceProviderRepository;
     @Mock private ServiceProviderMarketRepository providerMarketRepository;
     @Mock private MarketRepository marketRepository;
@@ -93,6 +94,7 @@ class ProviderAvailabilityStatusTest {
 
     @Test
     void savingTheFullProfileDoesNotLiftASuspension() {
+        when(accountUsers.lockById(8L)).thenReturn(Optional.of(new com.jobhub.entity.auth.User()));
         ServiceProvider provider = provider("SUSPENDED", "UNAVAILABLE");
         when(serviceProviderRepository.findByUserId(8L)).thenReturn(Optional.of(provider));
         when(serviceProviderRepository.save(any(ServiceProvider.class))).thenAnswer(i -> i.getArgument(0));
@@ -103,6 +105,7 @@ class ProviderAvailabilityStatusTest {
                 LocalDate.of(1990, 1, 1), "MALE", null, "Bio", "AVAILABLE", 1L));
 
         assertThat(response.status()).isEqualTo("SUSPENDED");
+        assertThat(response.availabilityStatus()).isEqualTo("UNAVAILABLE");
     }
 
     private static ServiceProvider provider(String status, String availability) {

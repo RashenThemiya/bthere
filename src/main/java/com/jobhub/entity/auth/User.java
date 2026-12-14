@@ -6,6 +6,7 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(
         name = "user",
         uniqueConstraints = {
@@ -32,5 +33,8 @@ public class User extends AuditedEntity {
     private LocalDateTime lastLoginAt;
     /** Set when the user changes their password; null if never changed since this field was added. */
     private LocalDateTime passwordChangedAt;
+    /** Only new Provider registrations opt in. Never backfill existing users into the new onboarding gate. */
+    @Column(nullable=false)
+    private boolean providerOnboardingRequired;
 }
 

@@ -70,6 +70,8 @@ public class AuthenticationService {
     private final TextLkSmsService smsService;
     private final AwsSesEmailService emailService;
     private final ProviderMarketLookupService providerMarketLookupService;
+    private final AuthenticationLimits limits;
+    private final PhoneAuthenticationPolicy phonePolicy;
     private final SecureRandom secureRandom = new SecureRandom();
 
     @Value("${app.security.refresh-token-days}")
@@ -83,10 +85,24 @@ public class AuthenticationService {
 
     @Value("${app.security.otp.max-attempts}")
     private int otpMaxAttempts;
+    @Value("${app.security.otp.max-per-hour:5}") private int otpMaxPerHour=5;
+    @Value("${app.security.otp.max-per-ip-hour:30}") private int otpMaxPerIpHour=30;
+    @Value("${app.security.login.max-per-window:20}") private int loginMax=20;
+    @Value("${app.security.login.max-per-ip-window:100}") private int loginIpMax=100;
+    @Value("${app.security.login.window-seconds:900}") private int loginWindow=900;
 
     @Transactional
     public OtpRequestResponse requestOtp(OtpRequest request) {
+        return requestOtp(request,null);
+    }
+
+    @Transactional
+    public OtpRequestResponse requestOtp(OtpRequest request,String ip) {
         String phoneNumber = request.phoneNumber().trim();
+        phonePolicy.validate(phoneNumber);
+        limits.reserve("otp-phone",phoneNumber,otpMaxPerHour,3600);
+        if(ip!=null) limits.reserve("otp-ip",ip,otpMaxPerIpHour,3600);
+        limits.lockPhone(phoneNumber);
         User existingUser = userRepository.findByPhoneNumber(phoneNumber).orElse(null);
         boolean registration = existingUser == null;
 
@@ -97,11 +113,12 @@ public class AuthenticationService {
             return acceptedOtpResponse();
         }
 
-        String tokenType = otpTokenType(registration);
+        String tokenType = otpTokenType(registration,request.accountType());
         enforceOtpCooldown(tokenType, phoneNumber,
                 "Please wait before requesting another OTP");
 
         String otp = String.format(Locale.ROOT, "%06d", secureRandom.nextInt(1_000_000));
+        verificationTokenRepository.invalidate(tokenType,phoneNumber,LocalDateTime.now());
         VerificationToken token = new VerificationToken();
         token.setUserId(existingUser == null ? null : existingUser.getUserId());
         token.setType(tokenType);
@@ -170,20 +187,23 @@ public class AuthenticationService {
             HttpServletRequest httpRequest
     ) {
         String phoneNumber = request.phoneNumber().trim();
+        limits.reserve("phone-otp-verify",phoneNumber,20,900);
+        if (httpRequest != null) limits.reserve("phone-otp-verify-ip",httpRequest.getRemoteAddr(),100,900);
+        limits.lockPhone(phoneNumber);
         User existingUser = userRepository.findByPhoneNumber(phoneNumber).orElse(null);
         boolean registration = existingUser == null;
-        String tokenType = otpTokenType(registration);
+        String tokenType = otpTokenType(registration,request.accountType());
         VerificationToken token = verificationTokenRepository
                 .findFirstByTypeAndDestinationAndUsedAtIsNullOrderByCreatedAtDesc(
                         tokenType,
                         phoneNumber
                 )
-                .orElseThrow(() -> new UnauthorizedException("OTP is invalid or expired"));
+                .orElseThrow(() -> new UnauthorizedException("OTP is invalid or expired","OTP_INVALID_OR_EXPIRED"));
 
         if (token.getExpiresAt().isBefore(LocalDateTime.now())
                 || token.getAttemptCount() >= otpMaxAttempts) {
             token.setUsedAt(LocalDateTime.now());
-            throw new UnauthorizedException("OTP is invalid or expired");
+            throw new UnauthorizedException("OTP is invalid or expired","OTP_INVALID_OR_EXPIRED");
         }
 
         token.setAttemptCount(token.getAttemptCount() + 1);
@@ -194,7 +214,7 @@ public class AuthenticationService {
                 request.otp()
         )) {
             verificationTokenRepository.save(token);
-            throw new UnauthorizedException("OTP is invalid or expired");
+            throw new UnauthorizedException("OTP is invalid or expired","OTP_INVALID_OR_EXPIRED");
         }
 
         token.setUsedAt(LocalDateTime.now());
@@ -205,11 +225,12 @@ public class AuthenticationService {
                 : findPhoneLoginUser(phoneNumber, request.accountType());
 
         ensurePhoneProvider(user, phoneNumber);
-        return issueTokens(user, httpRequest);
+        return issueTokens(user, httpRequest, phoneNumber);
     }
 
     @Transactional
     public RegisterResponse register(RegisterRequest request) {
+        PasswordRules.validate(request.password(),"password");
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         String username = generateEmailUsername(email);
 
@@ -223,6 +244,7 @@ public class AuthenticationService {
         user.setEmailVerified(false);
         user.setPhoneVerified(false);
         user.setStatus("PENDING");
+        user.setProviderOnboardingRequired(request.accountType()==com.jobhub.dto.auth.RegistrationType.SERVICE_PROVIDER);
         user = userRepository.saveAndFlush(user);
 
         String roleName = request.accountType().name();
@@ -257,12 +279,16 @@ public class AuthenticationService {
 
     @Transactional
     public LoginResponse login(LoginRequest request, HttpServletRequest httpRequest) {
+        limits.reserve("password-login",request.identifier().trim().toLowerCase(Locale.ROOT),loginMax,loginWindow);
+        if(httpRequest.getRemoteAddr()!=null) limits.reserve("password-login-ip",httpRequest.getRemoteAddr(),loginIpMax,loginWindow);
         User user = findUser(request.identifier().trim());
+        limits.reserve("password-login-account",user.getUserId().toString(),loginMax,loginWindow);
 
         if (!"ACTIVE".equals(user.getStatus())
                 || user.getPasswordHash() == null
+                || request.password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72
                 || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new UnauthorizedException("Invalid username or password");
+            throw new UnauthorizedException("Invalid username or password","INVALID_CREDENTIALS");
         }
 
         return issueTokens(user, httpRequest);
@@ -367,6 +393,10 @@ public class AuthenticationService {
     }
 
     private LoginResponse issueTokens(User user, HttpServletRequest httpRequest) {
+        return issueTokens(user, httpRequest, null);
+    }
+
+    private LoginResponse issueTokens(User user, HttpServletRequest httpRequest, String verifiedPhone) {
         String refreshToken = refreshTokenService.generateToken();
 
         UserSession session = new UserSession();
@@ -376,6 +406,10 @@ public class AuthenticationService {
         session.setUserAgent(limit(httpRequest.getHeader("User-Agent"), 1024));
         session.setExpiresAt(LocalDateTime.now().plusDays(refreshTokenDays));
         session.setLastUsedAt(LocalDateTime.now());
+        if (verifiedPhone != null) {
+            session.setPhoneOtpVerifiedNumber(verifiedPhone);
+            session.setPhoneOtpVerifiedAt(LocalDateTime.now());
+        }
         session = userSessionRepository.save(session);
 
         user.setLastLoginAt(LocalDateTime.now());
@@ -420,6 +454,7 @@ public class AuthenticationService {
         user.setEmailVerified(true);
         user.setPhoneVerified(false);
         user.setStatus("ACTIVE");
+        user.setProviderOnboardingRequired(request.accountType()==com.jobhub.dto.auth.RegistrationType.SERVICE_PROVIDER);
         user = userRepository.saveAndFlush(user);
 
         String roleName = request.accountType().name();
@@ -470,6 +505,7 @@ public class AuthenticationService {
         user.setEmailVerified(false);
         user.setPhoneVerified(true);
         user.setStatus("ACTIVE");
+        user.setProviderOnboardingRequired(request.accountType()==com.jobhub.dto.auth.RegistrationType.SERVICE_PROVIDER);
         user = userRepository.saveAndFlush(user);
 
         String roleName = request.accountType().name();
@@ -559,10 +595,11 @@ public class AuthenticationService {
         return String.format(Locale.ROOT, "%06d", secureRandom.nextInt(1_000_000));
     }
 
-    private String otpTokenType(boolean registration) {
-        return registration
+    private String otpTokenType(boolean registration,com.jobhub.dto.auth.RegistrationType accountType) {
+        String base=registration
                 ? "PHONE_REGISTER_OTP"
                 : "PHONE_LOGIN_OTP";
+        return accountType==com.jobhub.dto.auth.RegistrationType.SERVICE_PROVIDER ? base+"_PROVIDER" : base;
     }
 
     private String generateEmailUsername(String email) {
@@ -597,7 +634,7 @@ public class AuthenticationService {
                     long remainingNanos = Duration.between(now, retryAt).toNanos();
                     long retryAfterSeconds = Math.max(1,
                             (remainingNanos + 999_999_999L) / 1_000_000_000L);
-                    throw new TooManyRequestsException(message, retryAfterSeconds);
+                    throw new TooManyRequestsException(message, retryAfterSeconds,"OTP_RESEND_TOO_SOON");
                 });
     }
 
@@ -610,9 +647,14 @@ public class AuthenticationService {
 
     private User findUser(String usernameOrEmail) {
         String normalized = usernameOrEmail.toLowerCase(Locale.ROOT);
-        return userRepository.findByUsername(normalized)
-                .or(() -> userRepository.findByEmail(normalized))
-                .orElseThrow(() -> new UnauthorizedException("Invalid username or password"));
+        var identities=userRepository.findLoginIdentityIds(normalized);
+        if(identities.size()!=1)
+            throw new UnauthorizedException("Invalid username or password","INVALID_CREDENTIALS");
+        // Reset and login serialize on the same user row. Check the password only after obtaining this lock.
+        User user=userRepository.lockById(identities.get(0)).orElseThrow(() -> new UnauthorizedException("Invalid username or password","INVALID_CREDENTIALS"));
+        if(normalized.startsWith("+") && (!normalized.equals(user.getPhoneNumber()) || !user.isPhoneVerified() || !isSocialLoginUser(user)))
+            throw new UnauthorizedException("Invalid username or password","INVALID_CREDENTIALS");
+        return user;
     }
 
     private void validateUniqueUser(String username, String email, String phoneNumber) {

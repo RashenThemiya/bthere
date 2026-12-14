@@ -111,6 +111,7 @@ public class GlobalExceptionHandler {
                 exception.getMessage()
         );
         problem.setTitle("Authentication failed");
+        code(problem, exception.getCode());
         return problem;
     }
 

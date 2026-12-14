@@ -18,4 +18,5 @@ public record RegisterRequest(
         @NotNull(message = "Account type is required")
         RegistrationType accountType
 ) {
+    @Override public String toString() { return "RegisterRequest[REDACTED]"; }
 }

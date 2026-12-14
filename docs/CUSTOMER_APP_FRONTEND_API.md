@@ -1,5 +1,7 @@
 # Customer App — full frontend API reference
 
+Customer phone OTP registration/login, phone/password sign-in, initial password setup and forgot-password/reset now share the [phone authentication contract](PROVIDER_PHONE_AUTH_API.md) with Providers. Use `accountType: "CUSTOMER"` for OTP request/verification. Customer profile contracts remain unchanged. This authentication extension is implemented locally, not deployed; V016 and live SMS verification are required before release.
+
 The new booking-request lifecycle now supports WALLET as well as CARD. See
 [wallet request payments](WALLET_BOOKING_REQUESTS_API.md) for the confirmation endpoint,
 reservation states, funding rules and WALLET_BOOKING_SETTLE accounting.

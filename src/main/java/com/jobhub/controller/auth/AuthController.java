@@ -73,10 +73,10 @@ public class AuthController {
 
     @PostMapping("/otp/request")
     public ResponseEntity<OtpRequestResponse> requestOtp(
-            @Valid @RequestBody OtpRequest request
+            @Valid @RequestBody OtpRequest request, HttpServletRequest httpRequest
     ) {
         return ResponseEntity.accepted()
-                .body(authenticationService.requestOtp(request));
+                .body(authenticationService.requestOtp(request,httpRequest.getRemoteAddr()));
     }
 
     @PostMapping("/otp/verify")

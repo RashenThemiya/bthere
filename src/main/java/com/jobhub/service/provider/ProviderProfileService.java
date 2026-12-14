@@ -26,6 +26,7 @@ public class ProviderProfileService {
     private final ProviderServiceApprovalService approvalService;
     private final com.jobhub.repository.account.AccountDeletionRequestRepository deletionRequests;
     private final com.jobhub.repository.job.JobRepository jobRepository;
+    private final com.jobhub.repository.auth.UserRepository accountUsers;
 
     /** Team assignments in these states do not make the booking the provider's (same rule as the bookings list). */
     static final java.util.Set<String> INACTIVE_ASSIGNMENTS = java.util.Set.of("CANCELLED", "REMOVED", "DECLINED");
@@ -37,10 +38,15 @@ public class ProviderProfileService {
 
     @Transactional
     public ProviderProfileResponse upsert(Long userId, ProviderProfileRequest request) {
+        var account=accountUsers.lockById(userId).orElseThrow(() -> new ResourceNotFoundException("User was not found"));
+        if(account.isProviderOnboardingRequired() && (!account.isPhoneVerified() || account.getPasswordHash()==null))
+            throw new com.jobhub.exception.ApiException(org.springframework.http.HttpStatus.FORBIDDEN,"PASSWORD_SETUP_REQUIRED",
+                    "Verify your phone and set a password before creating the Provider profile");
         validateMarketId(request.marketId());
 
         ServiceProvider provider = serviceProviderRepository.findByUserId(userId)
                 .orElseGet(() -> newProvider(userId));
+        boolean initial=provider.getServiceProviderId()==null;
         provider.setFirstName(request.firstName().trim());
         provider.setLastName(request.lastName().trim());
         provider.setNicNumber(optional(request.nicNumber()));
@@ -50,12 +56,14 @@ public class ProviderProfileService {
         provider.setProfilePhoto(optional(request.profilePhoto()));
         provider.setBio(optional(request.bio()));
         // While account deletion is pending the provider stays UNAVAILABLE so matching skips them.
-        provider.setAvailabilityStatus(deletionPending(userId) ? "UNAVAILABLE" : request.availabilityStatus());
+        if(initial) provider.setAvailabilityStatus("OFFLINE");
+        if(deletionPending(userId)) provider.setAvailabilityStatus("UNAVAILABLE");
         // Only a new profile starts ACTIVE; saving the profile must not lift a suspension (admin reactivates).
         if (provider.getStatus() == null) provider.setStatus("ACTIVE");
         provider = serviceProviderRepository.save(provider);
         replaceMarket(provider.getServiceProviderId(), request.marketId());
         approvalService.refreshProviderApprovals(provider.getServiceProviderId());
+        if(account.isProviderOnboardingRequired()) { account.setProviderOnboardingRequired(false); accountUsers.save(account); }
         return toResponse(provider);
     }
 

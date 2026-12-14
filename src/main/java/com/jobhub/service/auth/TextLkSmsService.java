@@ -41,11 +41,13 @@ public class TextLkSmsService {
                         message
                 ))
                 .retrieve()
+                .onStatus(org.springframework.http.HttpStatusCode::isError, (request, reply) -> {
+                    throw new IllegalStateException("SMS gateway could not accept the OTP message");
+                })
                 .body(TextLkResponse.class);
 
         if (response == null || !"success".equalsIgnoreCase(response.status())) {
-            String detail = response == null ? "empty response" : response.message();
-            throw new IllegalStateException("Text.lk rejected the OTP message: " + detail);
+            throw new IllegalStateException("SMS gateway could not accept the OTP message");
         }
     }
 
@@ -55,9 +57,11 @@ public class TextLkSmsService {
     }
 
     private record TextLkRequest(String recipient, String sender_id, String type, String message) {
+        @Override public String toString() { return "TextLkRequest[REDACTED]"; }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record TextLkResponse(String status, String message) {
+        @Override public String toString() { return "TextLkResponse[REDACTED]"; }
     }
 }

@@ -71,12 +71,29 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(principal, null, authorities);
                 SecurityContextHolder.getContext().setAuthentication(authentication);
+                if(user.isProviderOnboardingRequired() && roles.contains("SERVICE_PROVIDER") && !onboardingAllowed(request,user)) {
+                    response.setStatus(403); response.setContentType("application/problem+json");
+                    response.getWriter().write("{\"type\":\"about:blank\",\"title\":\"Provider onboarding required\",\"status\":403,\"code\":\"PROVIDER_ONBOARDING_REQUIRED\",\"detail\":\"Complete phone verification, password setup and Provider profile before using Provider services\"}");
+                    return;
+                }
             }
         } catch (JwtException | IllegalArgumentException ignored) {
             SecurityContextHolder.clearContext();
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private boolean onboardingAllowed(HttpServletRequest request,User user) {
+        String path=request.getRequestURI(),method=request.getMethod();
+        if(path.startsWith("/api/v1/auth/") || path.equals("/api/v1/providers/me/auth-onboarding")
+                || path.startsWith("/api/v1/providers/me/contacts") || path.startsWith("/api/v1/me/")) return true;
+        if(path.equals("/api/v1/markets") && method.equals("GET")) return true;
+        boolean credentialReady=user.isPhoneVerified() && user.getPasswordHash()!=null;
+        if(credentialReady && (path.equals("/api/v1/providers/me/profile") && (method.equals("PUT") || method.equals("GET"))
+                || path.equals("/api/v1/uploads/images") && method.equals("POST"))) return true;
+        // Public/static reads retain their existing security rules; application actions require completed onboarding.
+        return path.startsWith("/api/v1/public/") || path.startsWith("/actuator/");
     }
 
     /** A token bound to a session is accepted only while that session belongs to the user and is not revoked. */

@@ -7,4 +7,5 @@ public record LoginResponse(
         long expiresIn,
         CurrentUserResponse user
 ) {
+    @Override public String toString() { return "LoginResponse[REDACTED]"; }
 }

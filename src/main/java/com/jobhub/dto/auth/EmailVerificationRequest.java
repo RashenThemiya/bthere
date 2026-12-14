@@ -13,4 +13,5 @@ public record EmailVerificationRequest(
         @Pattern(regexp = "^[0-9]{6}$", message = "OTP must contain six digits")
         String otp
 ) {
+    @Override public String toString() { return "EmailVerificationRequest[REDACTED]"; }
 }

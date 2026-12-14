@@ -2,6 +2,8 @@
 
 Frontend integration reference for registration, verification, login, and authenticated-user requests.
 
+Provider and Customer phone registration, initial password setup, phone/password sign-in and recovery are documented in [PROVIDER_PHONE_AUTH_API.md](PROVIDER_PHONE_AUTH_API.md). That contract also describes Provider-specific onboarding, the local implementation's deployment status and required migration. Existing username/email authentication remains supported. New passwords must also fit BCrypt's 72 UTF-8 byte limit.
+
 ## Base URL
 
 Production:
@@ -64,7 +66,7 @@ The backend generates a unique username from the email address.
 | Field | Rules |
 |---|---|
 | `email` | Required; valid email; maximum 254 characters |
-| `password` | Required; 10-72 characters |
+| `password` | Required; 10-72 characters and at most 72 UTF-8 bytes |
 | `accountType` | Required; `CUSTOMER` or `SERVICE_PROVIDER` |
 
 Emails are normalized to lowercase and must be unique.
@@ -198,9 +200,9 @@ The response is intentionally generic, including when the email does not exist o
 POST /api/v1/auth/login
 ```
 
-No authentication is required. OTP is not required for normal login after email verification.
+No authentication is required. OTP is not required for normal password login. Verified E.164 phone identifiers are also supported; see [Provider phone authentication](PROVIDER_PHONE_AUTH_API.md) for requirements and deployment status.
 
-### Request using username or email
+### Request using username, email or verified phone
 
 ```json
 {

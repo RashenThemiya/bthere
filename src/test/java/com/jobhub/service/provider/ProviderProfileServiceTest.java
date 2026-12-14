@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ProviderProfileServiceTest {
+    @Mock private com.jobhub.repository.auth.UserRepository accountUsers;
 
     @Mock
     private ServiceProviderRepository serviceProviderRepository;
@@ -43,6 +44,7 @@ class ProviderProfileServiceTest {
 
     @Test
     void createsProviderPendingVerification() {
+        when(accountUsers.lockById(8L)).thenReturn(Optional.of(new com.jobhub.entity.auth.User()));
         ProviderProfileRequest request = new ProviderProfileRequest(
                 "John",
                 "Smith",
@@ -76,6 +78,7 @@ class ProviderProfileServiceTest {
         assertThat(response.averageRating()).isZero();
         assertThat(response.profileCompleted()).isTrue();
         assertThat(response.completedBookings()).isZero();
+        assertThat(response.availabilityStatus()).isEqualTo("OFFLINE");
         org.mockito.Mockito.verify(approvalService).refreshProviderApprovals(14L);
     }
 

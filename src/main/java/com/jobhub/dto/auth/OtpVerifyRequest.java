@@ -19,4 +19,5 @@ public record OtpVerifyRequest(
         @NotNull(message = "Account type is required")
         RegistrationType accountType
 ) {
+    @Override public String toString() { return "OtpVerifyRequest[REDACTED]"; }
 }

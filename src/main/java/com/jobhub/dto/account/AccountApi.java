@@ -24,7 +24,9 @@ public final class AccountApi {
             String newPassword,
             /** Default true: every other session is signed out. The session making this call stays signed in. */
             Boolean signOutOtherSessions
-    ) {}
+    ) {
+        @Override public String toString() { return "PasswordChange[REDACTED]"; }
+    }
 
     public record PasswordChanged(Instant passwordChangedAt, int otherSessionsRevoked) {}
 

@@ -1,0 +1,337 @@
+# Provider and Customer phone authentication API
+
+Status: implemented in this working tree on 2026-12-14; **not committed, pushed or deployed**. Existing endpoints below are extended locally; their new behavior is not confirmed on any deployed environment. Apply `V016__phone_otp_password_setup.sql` before running this version. Use the API base URL for your environment. Examples contain synthetic values and token placeholders.
+
+## Flow and endpoint summary
+
+Provider registration: phone -> OTP -> initial password -> personal details and market -> Home. Email is optional throughout this flow. Normal login accepts phone and password without SMS. OTP login remains available, including to resume interrupted registration. Recovery uses its own OTP and grant and returns the user to sign-in.
+
+Phone OTP registration/login, verified phone/password login, secure initial password setup and forgot-password/reset support **both CUSTOMER and SERVICE_PROVIDER**. Customers send `accountType: "CUSTOMER"` to the OTP request/verify endpoints; Providers send `SERVICE_PROVIDER`. Setup, password login and recovery use the same endpoints and payloads for both, without an account-type field. Recovery resolves the existing account by verified phone and never changes its ID, roles or profile. Empty roles and any administrative/staff role make an account ineligible for public recovery, including accounts that also have a Customer/Provider role.
+
+The personal-details/market flow, `auth-onboarding` endpoint and new-account gate described below are Provider-specific. Customer profile management keeps its existing contracts: GET/PUT `/api/v1/customers/me/profile` and GET `/api/v1/customers/me/profile-overview`; see [Customer profile API](CUSTOMER_PROFILE_OVERVIEW_API.md). To resume Customer authentication, read GET `/api/v1/me/security` for `phoneVerified`/`hasPassword`, obtain fresh phone OTP proof if password setup remains unfinished, then continue the existing Customer profile flow. Customers are not converted into Providers or given Provider onboarding requirements.
+
+All bodies are JSON except image uploads. Authenticated requests require `Authorization: Bearer <accessToken>`. Provider endpoints require `SERVICE_PROVIDER`; setup endpoints allow `CUSTOMER` or `SERVICE_PROVIDER` with the proof described below. Public authentication never grants administrative roles.
+
+| Method and path | Authentication | Success | Availability in this change |
+|---|---|---|---|
+| POST `/api/v1/auth/otp/request` | Public | 202 | Existing; Provider-specific purposes, supersession and limits added |
+| POST `/api/v1/auth/otp/verify` | Public | 200 | Existing; single-use session proof and locking added |
+| POST `/api/v1/me/password/setup/authorize` | Bearer, recent phone OTP session | 200 | New |
+| POST `/api/v1/me/password/setup` | Bearer and setup authorization | 200 | New |
+| POST `/api/v1/auth/login` | Public | 200 | Existing; verified phone identifier added |
+| POST `/api/v1/auth/password/phone/request` | Public | 202 | New Provider and Customer recovery |
+| POST `/api/v1/auth/password/phone/verify` | Public | 200 | New Provider and Customer recovery |
+| POST `/api/v1/auth/password/phone/reset` | Reset authorization in body | 200 | New Provider and Customer recovery |
+| GET `/api/v1/providers/me/auth-onboarding` | Provider bearer | 200 | New |
+| GET `/api/v1/markets` | Bearer | 200 | Existing |
+| GET/PUT `/api/v1/providers/me/profile` | Provider bearer | 200 | Existing; initial credentials enforced, availability preserved |
+| POST `/api/v1/uploads/images` | Bearer | 201 | Existing |
+| GET `/api/v1/me/security` | Bearer | 200 | Existing readback |
+
+There is no new combined phone/password registration endpoint. Account creation happens only after successful registration OTP verification. Existing phone accounts are signed into with their existing ID; a different account type does not convert or merge an account.
+
+## 1. Request and verify registration or login OTP
+
+`POST /api/v1/auth/otp/request`, no bearer:
+
+```json
+{"phoneNumber":"+94771234567","accountType":"SERVICE_PROVIDER"}
+```
+
+Both fields are required. `accountType` is `SERVICE_PROVIDER` or `CUSTOMER`. An unknown phone starts registration; an existing eligible phone starts OTP login. The server chooses the purpose. Ineligible accounts receive the same accepted response without a usable code.
+
+Customer request example (use the same accountType again when verifying):
+
+```json
+{"phoneNumber":"+94771234567","accountType":"CUSTOMER"}
+```
+
+202:
+
+```json
+{"message":"If the phone number is eligible, an OTP has been sent","expiresIn":300}
+```
+
+`POST /api/v1/auth/otp/verify`, no bearer:
+
+```json
+{"phoneNumber":"+94771234567","otp":"123456","accountType":"SERVICE_PROVIDER"}
+```
+
+All fields are required; OTP is exactly six ASCII digits. Successful verification creates an ACTIVE phone-verified account only when the phone is new. Email and password are initially null. Usernames are generated by the backend. It returns 200 with the existing login structure:
+
+```json
+{
+  "accessToken":"<access-token>",
+  "refreshToken":"<refresh-token>",
+  "tokenType":"Bearer",
+  "expiresIn":900,
+  "user":{
+    "id":25,"username":"<generated-username>","email":null,
+    "status":"ACTIVE","marketId":null,"roles":["SERVICE_PROVIDER"]
+  }
+}
+```
+
+`expiresIn` comes from the configured JWT lifetime, not a client constant. A newly created Provider has `onboardingRequired=true`. A repeated verification cannot reuse a consumed code. Request a new OTP to resume signing into the same account.
+
+## 2. Create the initial password
+
+Immediately after OTP login, call `POST /api/v1/me/password/setup/authorize` with that session's bearer token and **no body**. This requires an ACTIVE, phone-verified account with no password, a live session, matching verified phone and OTP proof within 300 seconds by default. An ordinary password, Google, email or legacy session does not supply this proof. Refreshing tokens does not extend the proof lifetime.
+
+200:
+
+```json
+{"authorizationToken":"<single-use-setup-grant>","expiresIn":300}
+```
+
+Each OTP session can authorize once. A newer setup grant supersedes the previous grant for that phone. Store it only for this operation. It cannot reset an existing password or act as an access token.
+
+`POST /api/v1/me/password/setup`, bearer required:
+
+```json
+{"authorizationToken":"<single-use-setup-grant>","newPassword":"ExamplePassword123!"}
+```
+
+200:
+
+```json
+{"passwordChangedAt":"2026-12-14T12:00:00Z","otherSessionsRevoked":1}
+```
+
+Both fields are required. The grant is bound to this user and current verified phone. The calling live session stays usable; other active, unexpired sessions are revoked. No new tokens are returned. Existing passwords cannot be overwritten. Validation failure does not consume the grant; successful setup does. Concurrent use of the same grant succeeds at most once.
+
+Password rules for registration, initial setup, recovery and existing password change: nonblank, 10–72 Java string characters and **at most 72 UTF-8 bytes** for BCrypt. No complexity or password-confirmation field is imposed by the backend. Validate confirmation on the client. Leading/trailing password characters are not trimmed. Multibyte characters can reach the byte limit before 72 characters.
+
+## 3. Normal phone/password login
+
+`POST /api/v1/auth/login`, no bearer:
+
+```json
+{"identifier":"+94771234567","password":"ExamplePassword123!"}
+```
+
+Both fields are required. Identifier is trimmed; send an E.164 phone without separators. The phone must belong to an ACTIVE account, be verified and have a password. Phone sign-in is restricted to public Customer/Provider roles. Ambiguous identifiers are rejected. Username and email identifiers retain their existing behavior. Success is the same 200 token/user structure shown above, with the current market ID. No SMS is sent. Invalid, unknown, unverified, passwordless, inactive or ineligible phone identities return the same 401 `INVALID_CREDENTIALS` response.
+
+## 4. Forgot password
+
+Only existing ACTIVE, phone-verified Customer or Provider accounts with a password and exclusively public Customer/Provider roles qualify. Recovery never creates an account and does not migrate accounts. An account may have either or both public roles; adding a staff/admin role makes it ineligible.
+
+`POST /api/v1/auth/password/phone/request`, no bearer:
+
+```json
+{"phoneNumber":"+94771234567"}
+```
+
+202, identical for eligible and unknown/ineligible phones:
+
+```json
+{"destination":"+94771234567","expiresIn":300,"resendAfterSeconds":60}
+```
+
+A recovery request supersedes previous recovery OTPs and reset grants for that phone. Unknown phones receive the same cooldown bookkeeping without an SMS or account creation.
+
+`POST /api/v1/auth/password/phone/verify`, no bearer:
+
+```json
+{"phoneNumber":"+94771234567","otp":"123456"}
+```
+
+200:
+
+```json
+{"authorizationToken":"<single-use-reset-grant>","expiresIn":300}
+```
+
+`POST /api/v1/auth/password/phone/reset`, no bearer:
+
+```json
+{"authorizationToken":"<single-use-reset-grant>","newPassword":"AnotherPassword123!"}
+```
+
+200:
+
+```json
+{"passwordChangedAt":"2026-12-14T12:05:00Z","sessionsRevoked":2}
+```
+
+All listed request fields are required. Authorization strings have a maximum length of 200. Reset validates ownership, current phone verification, account status and eligibility, then changes the password and revokes **all tracked sessions**, including session-bound access tokens and refresh tokens. Historical access tokens issued before session binding retain their existing JWT-expiry behavior because they have no revocable session ID. All tokens issued by this flow are session-bound. Reset also invalidates outstanding recovery OTPs, reset grants and setup grants. It does not sign the user in: call normal login afterwards. Initial setup grants cannot be used for recovery or vice versa.
+
+## 5. Authoritative onboarding and resume
+
+`GET /api/v1/providers/me/auth-onboarding`, Provider bearer, no body:
+
+```json
+{
+  "phoneVerified":true,"hasPassword":true,"profileCompleted":false,
+  "onboardingRequired":true,"nextStep":"COMPLETE_PROFILE"
+}
+```
+
+`nextStep` is `VERIFY_PHONE`, `SET_PASSWORD`, `COMPLETE_PROFILE` or `READY`. New-account gating is cleared transactionally after a valid profile and market save. Profile completeness checks names, DOB, gender and an active market assignment. After completion:
+
+```json
+{
+  "phoneVerified":true,"hasPassword":true,"profileCompleted":true,
+  "onboardingRequired":false,"nextStep":"READY"
+}
+```
+
+Existing users are explicitly exempt: `onboardingRequired=false` and `nextStep=READY` even if individual completeness flags are false. Do not infer a migration requirement from those flags. No account migration, merge, role conversion or identity transfer is implemented.
+
+While a new Provider is pending, service enrollment, bookings and other application actions return 403 `PROVIDER_ONBOARDING_REQUIRED`. Authentication, account security/session management, Provider contact verification, onboarding readback and GET markets remain accessible under their existing authorization rules. Profile GET/PUT and image upload are accessible after phone and password are ready. This restriction does not apply retroactively to existing users or Customers. Newly created Provider accounts through existing email/Google registration are also subject to the new prerequisites.
+
+| Interrupted operation | Recovery |
+|---|---|
+| OTP request/verification response lost | Respect cooldown; request a fresh OTP. Existing phone resolves to the same user ID. |
+| App/session closed before password | Sign in with fresh OTP; read onboarding; authorize setup again. |
+| Setup authorization response lost/expired | Get a fresh OTP session and authorize again; no replay of the old proof. |
+| Password save response lost | Read onboarding or GET security (`hasPassword`); if set, proceed. Otherwise obtain fresh proof. |
+| Profile save response lost | GET profile and onboarding; retry full PUT when needed. User locking prevents duplicate profiles. |
+| Recovery verify response lost | Request and verify a new recovery code. |
+| Reset response lost | Try normal login with the new password; if uncertain, repeat recovery. Consumed grants cannot be replayed. |
+| Access token expired | Use existing POST refresh with refreshToken; if session expired/revoked, sign in again. |
+
+These endpoints have no client idempotency-key contract. Single-use credentials reject replay; use authoritative readback for uncertain writes. Existing refresh rotation, logout, logout-all, security overview, sessions and current-password change endpoints retain their paths and response shapes; see [AUTH_API.md](AUTH_API.md) and [HELP_PRIVACY_SECURITY_API.md](HELP_PRIVACY_SECURITY_API.md). No deletion functionality is introduced by this change.
+
+## 6. Personal details and market
+
+`GET /api/v1/markets`, bearer, returns 200 array of active markets:
+
+```json
+[
+  {
+    "id":1,"name":"Sri Lanka","countryCode":"LK","currencyCode":"LKR",
+    "timezone":"Asia/Colombo","locale":"en-LK","phoneCode":"+94","status":"ACTIVE",
+    "createdAt":"2026-01-01T00:00:00","updatedAt":"2026-01-01T00:00:00"
+  }
+]
+```
+
+Use actual returned IDs, not the example ID. There is no separate market-selection request in this onboarding flow.
+
+`PUT /api/v1/providers/me/profile`, Provider bearer:
+
+```json
+{
+  "firstName":"Example","lastName":"Provider","dateOfBirth":"1990-05-12",
+  "gender":"MALE","profilePhoto":null,"nicNumber":null,"passportNumber":null,
+  "bio":null,"availabilityStatus":"OFFLINE","marketId":1
+}
+```
+
+Required: nonblank first/last name (each max 100), past DOB (ISO date), nonblank gender (max 50), availability status and active existing market ID. Gender is a free string: there is no backend gender enum; `MALE` is an example. DOB must be strictly in the past; no minimum-age rule exists. Optional: NIC/passport (each max 100), bio (max 5000), photo reference/URL (max 2048). Email is not a profile field or prerequisite. Existing full PUT semantics apply to optional values; retain values you intend to keep.
+
+Availability accepts `AVAILABLE`, `UNAVAILABLE`, `OFFLINE` for compatibility; new profiles always start OFFLINE. Saving an existing full profile preserves its existing availability, suspension and deletion restrictions. Use the existing dedicated `PUT /api/v1/providers/me/profile/availability` for subsequent availability changes.
+
+200 example (approval values are server-owned and may vary):
+
+```json
+{
+  "serviceProviderId":10,"userId":25,"firstName":"Example","lastName":"Provider",
+  "nicNumber":null,"passportNumber":null,"dateOfBirth":"1990-05-12","gender":"MALE",
+  "profilePhoto":null,"bio":null,"verificationStatus":"NOT_SUBMITTED",
+  "availabilityStatus":"OFFLINE","status":"ACTIVE","averageRating":0,"totalRatings":0,
+  "marketId":1,"profileCompleted":true,"completedBookings":0
+}
+```
+
+GET the same path to recover the saved profile (404 before creation). Profile authentication completion is separate from service-option submission/verification; it does not approve services or place a service registration in review. For the new flow, use auth-onboarding as the authoritative multi-step completion readback.
+
+Optional photo: POST `/api/v1/uploads/images`, bearer, `multipart/form-data`, field `file`. Upload a JPEG, PNG or WebP image (maximum 10 MB). The existing service checks actual file content. 201 example:
+
+```json
+{"key":"providers/25/images/<generated>.jpg","url":"<uploaded-image-url>","contentType":"image/jpeg","size":12345}
+```
+
+Pass the returned `key` as `profilePhoto`; GET/PUT profile returns the public profile-photo URL. Do not construct storage keys or use another user's key. Storage configuration is required for upload. The image is optional and upload is not profile creation.
+
+## 7. Security policies and configuration
+
+Source defaults below are not a claim about deployed environment settings:
+
+| Policy | Default | Environment override |
+|---|---|---|
+| SMS OTP length | 6 digits | Fixed |
+| SMS OTP expiry | 300 seconds | `OTP_EXPIRY_SECONDS` |
+| Resend cooldown per purpose/phone | 60 seconds | `OTP_RESEND_SECONDS` |
+| Attempts per OTP | 5 | `OTP_MAX_ATTEMPTS` |
+| Combined phone auth/recovery OTP request budget | 5 per phone/hour | `OTP_MAX_PER_HOUR` |
+| Combined phone auth/recovery request IP budget | 30 per IP/hour | `OTP_MAX_PER_IP_HOUR` |
+| OTP verification budget (login/registration and recovery scopes separate) | 20 per phone/900 seconds; 100 per IP/900 seconds | Fixed |
+| Password login budget | 20 per identifier and resolved account/window; 100 per IP/window | `LOGIN_MAX_PER_WINDOW`, `LOGIN_MAX_PER_IP_WINDOW` |
+| Password login window | 900 seconds | Spring property `app.security.login.window-seconds` |
+| Fresh OTP proof, setup grant and reset grant lifetime | 300 seconds | `PHONE_PASSWORD_SETUP_SECONDS` |
+| Customer/Provider accepted calling codes | `*` (all syntactically valid E.164) | `PHONE_ALLOWED_CALLING_CODES`, e.g. `94,91` |
+| Existing contact-change request budget | 5 per account/hour | `OTP_CONTACT_CHANGE_MAX_PER_HOUR` |
+
+Limits count attempts, including failed requests/cooldown attempts; counters commit separately so transaction rollback cannot erase abuse attempts. They use database fixed windows and hashed identifiers. Deploy multiple instances against the same database. The HTTP remote address supplies the IP; configure trusted proxy forwarding correctly for the deployment. No raw credentials, OTPs or grants are deliberately logged by these services; do not enable HTTP body logging for authentication or SMS calls.
+
+Phone input is strict `^\+[1-9][0-9]{7,14}$`: `+` and 8–15 digits, no spaces, national leading-zero conversion or punctuation. Clients must normalize before sending. The country allowlist applies to both Customer and Provider OTP requests and recovery, not retroactively to existing phone/password sign-in. A market's phone code does not establish SMS delivery support. Text.lk strips the leading `+` for delivery. Actual country/network coverage depends on the configured Text.lk account, sender ID, credits and gateway approval; it has not been verified against a live gateway here. `*` means format acceptance, not worldwide delivery assurance.
+
+Provider registration, Provider login, recovery, setup grants, reset grants and contact-change OTPs use distinct server-controlled purposes. Provider and Customer registration/login OTPs are also separated. Superseded tokens are invalidated; verification and grant consumption are locked and single-use. New phone creation is serialized before identity lookup and backed by existing unique phone constraints. Existing approved Provider services/bookings are not migrated by authentication setup.
+
+## 8. Errors
+
+Error bodies use `application/problem+json`. Missing/invalid bearer tokens and role denial use existing Spring Security 401/403 handling; do not assume these always have an application `code`.
+
+| HTTP | Code | Meaning/action |
+|---|---|---|
+| 400 | `VALIDATION_FAILED` | DTO/password validation, with field `errors` |
+| 400 | `PHONE_NOT_SUPPORTED` | Provider phone format/calling-code policy |
+| 401 | `INVALID_CREDENTIALS` | Generic password login failure |
+| 401 | `OTP_INVALID_OR_EXPIRED` | Wrong, expired, exhausted, consumed or wrong-purpose phone OTP |
+| 401 | `AUTHORIZATION_INVALID_OR_EXPIRED` | Expired, used, superseded, foreign or wrong-purpose setup/reset grant |
+| 403 | `RECENT_PHONE_OTP_REQUIRED` | No eligible recent OTP session for setup; get fresh OTP |
+| 403 | `PASSWORD_SETUP_REQUIRED` | Profile service blocks a new Provider without credentials |
+| 403 | `PROVIDER_ONBOARDING_REQUIRED` | Complete onboarding before application actions |
+| 409 | `PASSWORD_ALREADY_SET` | Initial setup cannot overwrite a password |
+| 429 | `OTP_RESEND_TOO_SOON` | Wait before requesting a new code |
+| 429 | `AUTH_RATE_LIMITED` | Fixed request window exhausted |
+
+Existing profile errors remain compatible: inactive/unknown market returns 400 detail `Market is invalid or inactive` without a machine code; absent profile returns 404. Existing contact/legacy auth errors may also lack codes. Image upload rejects invalid/unsupported image types with 400 and oversize uploads with 413 (multipart-layer size rejection includes `FILE_TOO_LARGE`; the image-service size rejection need not include a code). Infrastructure/gateway outages are not authentication failures; handle unsuccessful server responses without assuming an SMS or write succeeded.
+
+401 example:
+
+```json
+{
+  "type":"about:blank","title":"Authentication failed","status":401,
+  "detail":"OTP is invalid or expired","code":"OTP_INVALID_OR_EXPIRED",
+  "instance":"/api/v1/auth/password/phone/verify"
+}
+```
+
+429 includes `Retry-After: 42` and:
+
+```json
+{
+  "type":"about:blank","title":"Too many requests","status":429,
+  "detail":"Please wait before requesting another OTP","code":"OTP_RESEND_TOO_SOON",
+  "retryAfterSeconds":42,"instance":"/api/v1/auth/otp/request"
+}
+```
+
+400 password example:
+
+```json
+{
+  "type":"about:blank","title":"Invalid request value","status":400,
+  "detail":"Invalid password","code":"VALIDATION_FAILED",
+  "errors":{"newPassword":"Use 10–72 characters and at most 72 UTF-8 bytes"},
+  "instance":"/api/v1/me/password/setup"
+}
+```
+
+## 9. Rollout and validation
+
+Migration V016 adds nullable OTP-proof/session-authorization fields, the non-null Provider onboarding flag defaulting to false for historical users, the database throttle table and a grant lookup index. No historical accounts are flagged, merged, reassigned or deleted. Existing Provider OTPs issued under the old shared purpose must be requested again after upgrading. New Provider gating requires coordinated mobile integration; legacy accounts remain exempt.
+
+The Customer recovery extension uses the same V016 schema and requires no additional migration. Recovery now uses the shared internal purpose `PHONE_PASSWORD_RECOVERY_OTP`; any codes issued by the earlier local Provider-only implementation must be requested again. Endpoint paths and JSON remain unchanged. Deployment of either local version is not verified.
+
+Automated coverage includes real H2 transactions/locks for registration, setup, normal login, recovery/reset, replay, supersession, bad-attempt persistence, request limits, purpose isolation, concurrent registration/setup, profile/market save and interrupted resume. Unit and filter tests cover invalid phone/password identities, session proof requirements, password limits, refresh/revocation, new-account gating, Customer and legacy compatibility. H2 MySQL compatibility tests do not replace a production-MySQL migration rehearsal.
+
+Validation on 2026-12-14: the full Maven regression suite reported 972 tests, zero failures/errors and one skipped test (Redis unavailable for the cross-server fanout case). After credential-log redaction, a focused rerun of nine auth/security/profile suites passed all 66 tests, including 15 database integration cases. A final password-length/log-redaction rerun passed all 11 tests after the oversized-login-password guard. Test artifacts are under `target/surefire-reports`.
+
+Customer-support follow-up: `PhoneAuthenticationIntegrationTest`, `AuthenticationSessionServiceTest`, `PhonePasswordSetupServiceTest` and `JwtSessionBindingTest` passed all **42 tests**, zero failures/errors/skips. This includes 20 real-database integration cases, the complete Customer authentication/reset lifecycle, unchanged IDs/roles, absence of Provider profile creation, replay/purpose isolation and four ineligible Customer-account recovery cases. The earlier full-suite numbers above precede this follow-up; the full suite was not rerun for this small eligibility extension.
+
+Remaining release prerequisites: apply/rehearse V016 against the target MySQL schema, deploy this backend with reviewed configuration, verify Text.lk country delivery and proxy IP forwarding, then integrate/test mobile endpoints against that environment. No commit, push, migration against a live database or deployment was performed by this task.

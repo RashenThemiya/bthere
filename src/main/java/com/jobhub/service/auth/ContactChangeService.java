@@ -138,6 +138,7 @@ public class ContactChangeService {
                     "OTP_HOURLY_LIMIT");
         }
         String otp = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
+        tokens.invalidate(type,destination,LocalDateTime.now());
         VerificationToken token = new VerificationToken();
         token.setUserId(userId);
         token.setType(type);
