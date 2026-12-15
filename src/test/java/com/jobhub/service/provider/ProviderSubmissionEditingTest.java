@@ -46,7 +46,7 @@ class ProviderSubmissionEditingTest {
     @BeforeEach void setUp() {
         service = new ServiceCustomFieldService(mapper, typeRepository, optionRepository, fieldRepository,
                 submissionRepository, providerOptionRepository, assignmentRepository, profileService,
-                approvalService, serviceSetupService, profileFields);
+                approvalService, serviceSetupService, profileFields, mock(ProviderEvidenceLegacyGuard.class));
         var provider = new ServiceProvider(); provider.setServiceProviderId(15L);
         lenient().when(profileService.findByUserId(5L)).thenReturn(provider);
         assignment = new ServiceProviderTypeAssignment();

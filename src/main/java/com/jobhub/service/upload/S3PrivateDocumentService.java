@@ -57,7 +57,7 @@ public class S3PrivateDocumentService {
     /** Internal entry point for durably reserved registration keys and existing flat private-document uploads. */
     public FileUploadResponse uploadRegistrationObject(String key, MultipartFile file) {
         validate(file);
-        if (!key.matches("providers/[0-9]+/documents/registration/[a-f0-9-]+/[a-f0-9-]+\\.(pdf|jpg|png|webp)")) {
+        if (!key.matches("providers/[0-9]+/documents/(?:registration|revisions)/[a-f0-9-]+/[a-f0-9-]+\\.(pdf|jpg|png|webp)")) {
             // Normal document uploads retain their original flat namespace.
             if (!key.matches("(?:providers|customers)/[0-9]+/documents/[a-f0-9-]+\\.(pdf|jpg|png|webp)"))
                 throw new IllegalArgumentException("Invalid private upload key");
@@ -91,12 +91,19 @@ public class S3PrivateDocumentService {
         s3Client.deleteObject(software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder()
                 .bucket(requireBucket()).key(key).build());
     }
+    /** The evidence worker calls this only after ownership/reservation and reference checks. */
+    public void deleteEvidenceObject(String key) {
+        if(key==null || !key.matches("providers/[0-9]+/documents/(?:revisions/[a-f0-9-]+/)?[a-f0-9-]+\\.(pdf|jpg|png|webp)")) throw new IllegalArgumentException("Invalid evidence cleanup key");
+        s3Client.deleteObject(software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder().bucket(requireBucket()).key(key).build());
+    }
 
     public PresignedUrlResponse createViewUrl(AuthenticatedUser user, String key) {
         String normalizedKey = normalizeKey(key);
         boolean admin = user.roles().stream().anyMatch(role ->
                 "SUPER_ADMIN".equals(role) || role.endsWith("_ADMIN") || "ADMIN".equals(role)
         );
+        if(normalizedKey.contains("/documents/revisions/"))
+            admin=user.roles().stream().anyMatch(role -> "SUPER_ADMIN".equals(role) || "VERIFICATION_ADMIN".equals(role));
         boolean ownProvider = normalizedKey.startsWith("providers/" + user.id() + "/");
         boolean ownCustomer = user.roles().contains("CUSTOMER")
                 && normalizedKey.startsWith("customers/" + user.id() + "/documents/");

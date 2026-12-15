@@ -27,7 +27,7 @@ class ServiceCustomFieldServiceTest {
         var mapper = new ObjectMapper();
         var realService = new ServiceCustomFieldService(mapper, typeRepository, optionRepository,
                 fieldRepository, submissionRepository, providerOptionRepository, assignmentRepository,
-                profileService, approvalService, serviceSetupService, profileFields);
+                profileService, approvalService, serviceSetupService, profileFields, mock(ProviderEvidenceLegacyGuard.class));
         var definition = mapper.readValue("""
                 {"scope":"PROVIDER_REQUIREMENT","code":"VEHICLE","label":"Vehicle",
                  "fieldType":"SELECT","options":["CAR","BIKE"],"defaultValue":"CAR"}
@@ -103,13 +103,14 @@ class ServiceCustomFieldServiceTest {
     @Mock ProviderServiceApprovalService approvalService;
     @Mock ServiceSetupService serviceSetupService;
     @Mock ProviderProfileFields profileFields;
+    @Mock ProviderEvidenceLegacyGuard evidenceGuard;
     @InjectMocks ServiceCustomFieldService service;
 
     @Test void profileBackedFieldsIgnoreOldAnswersAndRejectDuplicateInput() throws Exception {
         var mapper = new ObjectMapper();
         var realService = new ServiceCustomFieldService(mapper, typeRepository, optionRepository,
                 fieldRepository, submissionRepository, providerOptionRepository, assignmentRepository,
-                profileService, approvalService, serviceSetupService, profileFields);
+                profileService, approvalService, serviceSetupService, profileFields, mock(ProviderEvidenceLegacyGuard.class));
         var definition = mapper.readValue("""
                 {"scope":"PROVIDER_REQUIREMENT","code":"GENDER","label":"Gender","fieldType":"SELECT",
                  "valueSource":"PROVIDER_PROFILE","profileField":"gender","options":["MALE","FEMALE"],
@@ -306,7 +307,7 @@ class ServiceCustomFieldServiceTest {
         var mapper = new ObjectMapper();
         var realService = new ServiceCustomFieldService(mapper, typeRepository, optionRepository,
                 fieldRepository, submissionRepository, providerOptionRepository, assignmentRepository,
-                profileService, approvalService, serviceSetupService, profileFields);
+                profileService, approvalService, serviceSetupService, profileFields, mock(ProviderEvidenceLegacyGuard.class));
         var definition = mapper.readValue("""
                 {"scope":"PROVIDER_REQUIREMENT","code":"VEHICLE","label":"Vehicle",
                  "fieldType":"SELECT","customerVisible":true,"searchable":true,
@@ -345,7 +346,7 @@ class ServiceCustomFieldServiceTest {
         var realMapper = new ObjectMapper();
         var realService = new ServiceCustomFieldService(realMapper, typeRepository, optionRepository,
                 fieldRepository, submissionRepository, providerOptionRepository, assignmentRepository,
-                profileService, approvalService, serviceSetupService, profileFields);
+                profileService, approvalService, serviceSetupService, profileFields, mock(ProviderEvidenceLegacyGuard.class));
         var saved = new java.util.concurrent.atomic.AtomicReference<ServiceCustomField>();
         when(fieldRepository.save(any())).thenAnswer(i -> {
             ServiceCustomField item = i.getArgument(0);

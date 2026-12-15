@@ -1,6 +1,6 @@
 # Explicit service-option enrollment API
 
-Status: implemented in this working tree, **not deployed to the testing server**. No commit or push has been made. Apply migration V015 before enabling this build. This document describes the actual implementation, including its restrictions; it is not authorization to integrate an undeployed endpoint.
+Status: implemented locally, **not deployed to the testing server**. The 2026-12-15 follow-up adds atomic option-specific schedules. The user elected local work only; no deployment was attempted. V015 is required for initial submissions; the current build also includes later authentication/evidence migrations through V018. Inspect the target Flyway history and apply pending migrations before enabling that build. This document is a local implementation contract, not a claim about deployed endpoints.
 
 ## Scope and compatibility
 
@@ -15,6 +15,8 @@ The following existing endpoints retain their contracts and independent-save beh
 - Existing registered-service answers, qualifications, schedules and locations APIs.
 
 V1 continues to have its historical completeness-derived `IN_REVIEW` behavior. Do not interpret it as proof of explicit v2 submission. No compatibility flag or legacy status backfill is introduced.
+
+Approved-evidence replacement is a separate [reviewed revision API](PROVIDER_REVIEWED_EVIDENCE_API.md), not part of this initial enrollment. Existing v1 payloads/routes remain; mutation/review of an evidence target that has entered the new revision workflow returns 409 EVIDENCE_REVIEW_REQUIRED, preventing legacy bypass of pending review.
 
 ## Authentication and routes
 
@@ -125,12 +127,45 @@ Additional-option example: begin with `serviceId: 5`, `optionIds: [18]`, then se
 | `skills.skillIds` | Configured skills, at most 100; additive only, preserving existing review metadata |
 | `documents` | New applicable document categories only; omit existing categories to reuse their current records |
 | `certificates`, `education` | New additive qualification records; existing records are not edited/deleted |
-| `availability` | Optional common input applied as an option-specific schedule to each requested option; parent/sibling schedules are untouched |
+| `availability` | Optional common input when top-level optionSchedules is omitted/empty; parent/sibling schedules are untouched |
 | `unavailableDates` | Applied only to requested options; existing inherited dates follow the existing option-schedule semantics |
 | `serviceAreas` | Only requested option IDs, unique option/delivery-mode group; configured physical delivery modes require locations |
 | `requirements.submissions` | Applicable typed answers, action omitted or SET; initial enrollment cannot CLEAR/OVERRIDE an existing answer |
 
-If multiple requested options need different schedules, submit them in separate sessions. One request intentionally uses one schedule input for its selected options. Location groups remain option-specific.
+Multiple selected options can now have independent schedules and unavailable dates **within one atomic application submission**. Do not split an application into separate submissions to express different schedules. Add optional `optionSchedules` beside `configurationRevision` and `registration`; it is a v2-only extension and does not change the v1 bulk DTO.
+
+```json
+{
+  "configurationRevision":"opaque-server-generated-sha256",
+  "registration":{
+    "service":{"providerTypeId":5,"experienceYears":4},
+    "options":{"optionIds":[12,18]},
+    "languages":{"languages":["SINHALA"]},"skills":{"skillIds":[]},
+    "documents":[],"certificates":[],"education":[],"availability":null,
+    "unavailableDates":[],"serviceAreas":[],"requirements":{"submissions":[]}
+  },
+  "optionSchedules":[
+    {
+      "optionId":12,
+      "availability":{"availableAnyDay":false,"availableAnyTime":false,"weeklySlots":[
+        {"dayOfWeek":"MONDAY","startTime":"09:00:00","endTime":"12:00:00"}
+      ]},
+      "unavailableDates":[]
+    },
+    {
+      "optionId":18,
+      "availability":{"availableAnyDay":false,"availableAnyTime":false,"weeklySlots":[
+        {"dayOfWeek":"FRIDAY","startTime":"14:00:00","endTime":"18:00:00"}
+      ]},
+      "unavailableDates":[{"date":"2027-01-01","reason":"Unavailable"}]
+    }
+  ]
+}
+```
+
+This example assumes availability is enabled and no location, qualification, document or answer requirements apply. Use actual schema/configuration and begin the session with both option IDs. If optionSchedules is nonempty, it must contain exactly one entry for every selected option, with no duplicate/foreign IDs; every entry requires availability and an unavailableDates list. Common registration.availability must then be null and common unavailableDates empty. Omission/empty optionSchedules retains the earlier common-input behavior. Mixed/invalid coverage returns 400 REGISTRATION_INVALID with optionSchedules errors.
+
+Maximum: 100 optionSchedules, each with up to 100 weekly slots and 366 unavailable dates. Existing schedule validation applies: availableAnyDay requires availableAnyTime and no weekly slots; otherwise select at least one weekly slot; timed slots need start before end. Invalid schedule/date/required data on any option rolls back the entire assignment, all selected options, schedules, locations and submission receipt. Success is one unchanged Receipt containing all option IDs. Retry the entire saved payload against the same submissionId; changed schedules on an already committed submission return IDEMPOTENCY_CONFLICT. Parent and historical sibling schedules remain untouched.
 
 Dynamic answer formats:
 
@@ -386,13 +421,8 @@ Resume is additive: conflicting existing answers, replacement documents or chang
 
 `V015__registration_submission.sql` adds nullable `provider_service_option.initial_submission_id` and two tables: `provider_registration_submission`, `provider_registration_upload`. No existing rows or statuses are rewritten. Database tables and object storage require normal backups. Apply through the existing Flyway deployment procedure; the JDBC session tables are not generated by Hibernate's entity schema update.
 
-Automated verification uses real H2/JPA/JDBC transactions with mocked private object storage, plus method-security tests and the existing regression suite. This exercises rollback and storage/database failure coordination, but is not a live S3 test or a MySQL concurrency certification. Test results are recorded after the final verification run below.
+Verified on 2026-12-15: the final full Maven run passed **1,021 tests, zero failures/errors, one Redis-dependent skip**. Initial-submission integration now has 19 passing cases, including atomic independent schedules and full rollback when one option is invalid. Real MySQL 9.5 transactions/concurrency and actual Flyway V015–V018 application/repeat validation were exercised locally; the broader regression suite also includes H2 cases. Private storage is mocked in these tests, not a live S3 smoke test. `git diff --check` passed.
 
-Verified on 2026-12-13:
+The MySQL migration fixture is synthetic and does not reproduce staging's complete schema or certify its exact RDS version. See [the verification record](PROVIDER_REGISTRATION_VERIFICATION.md) for the tested source manifest, artifacts, detailed results and remaining checks.
 
-- `mvn -q test`: 939 tests, zero failures/errors, one skipped. The first run exposed the database-free application/security test's missing mocks for the new datasource-backed service; its test setup was corrected and the full suite passed.
-- After the final strict enrollment-answer validation and two additional concurrency/receipt-failure tests, the seven affected provider/controller suites were rerun: 78 tests, zero failures/errors/skips. This includes 16 registration integration tests and three method-security tests.
-- Coverage includes new assignment and additional-option success, approved sibling booking eligibility, pending new-option booking exclusion, shared approved document reuse/replacement rejection, required dynamic value types, multipart parts, missing requirements/rollback, real receipt-database failure rollback, same/different-session concurrency, key/payload conflicts, lost-response readback, cross-provider/session references, storage-write/deletion failure recovery, committed-upload retention, expiry/cleanup, configuration staleness and additive legacy resume.
-- `git diff --check`: passed. No live object-store or MySQL deployment test was performed.
-
-Deployment: **not deployed**. No live database migration or storage changes were performed. Testing-server migration, private bucket configuration, runtime cleanup permissions, live object-store smoke tests and MySQL-specific verification remain release checks. Frontend integration must wait for a deployed/testing-server contract confirmation.
+Deployment: **not deployed by this task**. The user selected local work only. No live database migration, storage or IAM changes were performed. Testing-server schema reconciliation/migration, actual private bucket and cleanup permissions, live object-store smoke tests and verification on the exact staging MySQL/app deployment remain release checks. Frontend integration must wait for a deployed/testing-server contract confirmation.

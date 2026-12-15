@@ -59,7 +59,7 @@ public class RegistrationSubmissionStore {
     }
     public boolean isReferenced(String key) {
         String like="%"+key+"%";
-        return jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM service_provider_document WHERE document_url=? OR parts_json LIKE ?) + (SELECT COUNT(*) FROM provider_professional_certificate WHERE document_key=?) + (SELECT COUNT(*) FROM provider_education_qualification WHERE document_key=?) + (SELECT COUNT(*) FROM provider_custom_field_submission WHERE value_json LIKE ?)",Long.class,key,like,key,key,like)>0;
+        return jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM service_provider_document WHERE document_url=? OR parts_json LIKE ?) + (SELECT COUNT(*) FROM provider_professional_certificate WHERE document_key=?) + (SELECT COUNT(*) FROM provider_education_qualification WHERE document_key=?) + (SELECT COUNT(*) FROM provider_custom_field_submission WHERE value_json LIKE ?) + (SELECT COUNT(*) FROM provider_evidence_revision WHERE payload_json LIKE ? OR before_json LIKE ?)",Long.class,key,like,key,key,like,like,like)>0;
     }
     public List<File> files(String session) {
         return jdbc.query("SELECT * FROM provider_registration_upload WHERE submission_id=? ORDER BY upload_id", (r,n) -> new File(

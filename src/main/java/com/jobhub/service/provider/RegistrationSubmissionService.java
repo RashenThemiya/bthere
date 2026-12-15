@@ -143,7 +143,9 @@ public class RegistrationSubmissionService {
 
     public Receipt submit(long userId, String id, Submit input) {
         validateLimits(input.registration());
-        String payloadHash=hash(mapper.valueToTree(input));
+        ObjectNode payloadNode=mapper.valueToTree(input);
+        if(input.optionSchedules()==null || input.optionSchedules().isEmpty()) payloadNode.remove("optionSchedules");
+        String payloadHash=hash(payloadNode);
         return tx(() -> {
             var s=store.owned(userId,id,true);
             if("SUBMITTED".equals(s.state())) {
@@ -159,8 +161,20 @@ public class RegistrationSubmissionService {
             if(!Objects.equals(s.serviceId(),in.service().providerTypeId()) || !ids.equals(new TreeSet<>(in.options().optionIds()))
                     || ids.size()!=in.options().optionIds().size()) invalid("options.optionIds","Payload must match the session selection");
             eligible(s.serviceId(),ids);
+            var schedules=new HashMap<Long,OptionSchedule>();
+            if(input.optionSchedules()!=null && !input.optionSchedules().isEmpty()) {
+                if(input.optionSchedules().size()>100 || in.availability()!=null || !in.unavailableDates().isEmpty())
+                    invalid("optionSchedules","Use either common availability/dates or optionSchedules, never both");
+                for(var schedule:input.optionSchedules()) {
+                    if(schedule==null || schedule.optionId()==null || schedule.availability()==null || schedule.unavailableDates()==null
+                            || schedule.unavailableDates().size()>366 || schedule.availability().weeklySlots()==null
+                            || schedule.availability().weeklySlots().size()>100 || schedules.putIfAbsent(schedule.optionId(),schedule)!=null)
+                        invalid("optionSchedules","Invalid or duplicate option schedule");
+                }
+                if(!schedules.keySet().equals(ids)) invalid("optionSchedules","Provide exactly one schedule for every selected option");
+            }
             var usedFiles=validateFiles(userId,s,in);
-            var receipt=apply(userId,provider,s,in,ids);
+            var receipt=apply(userId,provider,s,in,ids,schedules);
             em.flush();
             usedFiles.forEach(f -> store.fileState(f.id(),"COMMITTED"));
             store.commit(id,payloadHash,json(receipt));
@@ -179,7 +193,7 @@ public class RegistrationSubmissionService {
     }
 
     private Receipt apply(long userId, ServiceProvider provider, RegistrationSubmissionStore.Session session,
-                          ProviderServiceRegistrationRequest in, Set<Long> ids) {
+                          ProviderServiceRegistrationRequest in, Set<Long> ids, Map<Long,OptionSchedule> schedules) {
         String previousProviderVerification=provider.getVerificationStatus();
         LocalDate today=LocalDate.now(providerZone(provider.getServiceProviderId()));
         for(var d:in.documents()) if(d.expiryDate()!=null && d.expiryDate().isBefore(today)) invalid("documents.type["+d.documentTypeId()+"].expiryDate","Expired evidence cannot be submitted");
@@ -228,8 +242,11 @@ public class RegistrationSubmissionService {
         for(int i=0;i<in.certificates().size();i++) { var c=in.certificates().get(i); checked("certificates["+i+"]",() -> qualifications.addCertificate(userId,aid,c)); }
         for(int i=0;i<in.education().size();i++) { var e=in.education().get(i); checked("education["+i+"]",() -> qualifications.addEducation(userId,aid,e)); }
         for(Long option:ids) {
-            if(in.availability()!=null) checked("availability.option["+option+"]",() -> optionAvailability.replaceSchedule(userId,aid,option,in.availability()));
-            for(var date:in.unavailableDates()) checked("unavailableDates.option["+option+"]",() -> optionAvailability.addDate(userId,aid,option,date));
+            var schedule=schedules.get(option);
+            var weekly=schedule==null?in.availability():schedule.availability();
+            var dates=schedule==null?in.unavailableDates():schedule.unavailableDates();
+            if(weekly!=null) checked("availability.option["+option+"]",() -> optionAvailability.replaceSchedule(userId,aid,option,weekly));
+            for(var date:dates) checked("unavailableDates.option["+option+"]",() -> optionAvailability.addDate(userId,aid,option,date));
         }
         Set<String> groups=new HashSet<>();
         for(var group:in.serviceAreas()) {
@@ -371,7 +388,7 @@ public class RegistrationSubmissionService {
     private void checked(String path,Runnable action) {
         try { action.run(); } catch(IllegalArgumentException e) { invalid(path,e.getMessage()); }
     }
-    private void invalid(String path,String message) { throw new InvalidFieldsException("Invalid registration submission","REGISTRATION_INVALID",Map.of(path,message)); }
+    private static void invalid(String path,String message) { throw new InvalidFieldsException("Invalid registration submission","REGISTRATION_INVALID",Map.of(path,message)); }
     private void validToken(String token,String name) { if(token==null || !token.matches("[A-Za-z0-9_-]{8,100}")) invalid(name,"Use 8–100 letters, digits, underscores or hyphens"); }
     private String json(Object value) { try { return mapper.writeValueAsString(value); } catch(Exception e) { throw new IllegalStateException(e); } }
     private <T>T read(String value,Class<T> type) { try { return mapper.readValue(value,type); } catch(Exception e) { throw new IllegalStateException(e); } }
@@ -382,7 +399,7 @@ public class RegistrationSubmissionService {
         return node;
     }
     private String digest(byte[] bytes) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); } catch(Exception e) { throw new IllegalStateException(e); } }
-    private void validateMagic(String type,byte[] b) {
+    static void validateMagic(String type,byte[] b) {
         boolean valid=switch(type) {
             case "application/pdf" -> b.length>=5 && b[0]=='%'&&b[1]=='P'&&b[2]=='D'&&b[3]=='F'&&b[4]=='-';
             case "image/jpeg" -> b.length>=3 && (b[0]&255)==255 && (b[1]&255)==216 && (b[2]&255)==255;

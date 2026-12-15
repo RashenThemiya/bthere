@@ -41,6 +41,7 @@ public class ProviderDocumentService {
     private final ServiceProviderDocumentRepository documentRepository;
     private final ProviderServiceApprovalService approvalService;
     private final DocumentPartService documentParts;
+    private final ProviderEvidenceLegacyGuard evidenceGuard;
 
     @Transactional(readOnly = true)
     public List<DocumentTypeResponse> listDocumentTypes() {
@@ -145,6 +146,7 @@ public class ProviderDocumentService {
                         type.getDocumentTypeId()
                 )
                 .orElseGet(ServiceProviderDocument::new);
+        evidenceGuard.requireEditable("DOCUMENT",document.getDocumentId(),provider.getServiceProviderId());
         document.setServiceProviderId(provider.getServiceProviderId());
         document.setDocumentTypeId(type.getDocumentTypeId());
         document.setDocumentName(optional(request.documentName()) == null
@@ -178,6 +180,7 @@ public class ProviderDocumentService {
         if ("APPROVED".equals(document.getVerificationStatus())) {
             throw new ConflictException("Approved documents cannot be deleted");
         }
+        evidenceGuard.requireEditable("DOCUMENT",documentId,provider.getServiceProviderId());
         documentRepository.delete(document);
         approvalService.refreshProviderApprovals(provider.getServiceProviderId());
     }
@@ -206,6 +209,7 @@ public class ProviderDocumentService {
     ) {
         ServiceProviderDocument document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Document was not found"));
+        evidenceGuard.requireEditable("DOCUMENT",documentId,document.getServiceProviderId());
         if ("REJECTED".equals(request.status())
                 && (request.rejectionReason() == null
                 || request.rejectionReason().isBlank())) {

@@ -23,6 +23,16 @@ public class ServiceCustomFieldService {
 
     public static final String PROVIDER_REQUIREMENT = "PROVIDER_REQUIREMENT";
     public static final String BOOKING_FIELD = "BOOKING_FIELD";
+    /** Read-only validation for a staged revision; never writes the effective answer. */
+    @Transactional(readOnly=true)
+    public void validateEvidenceReplacement(Long userId,Long submissionId,JsonNode value) {
+        var answer=submissionRepository.findById(submissionId).orElseThrow(() -> new ResourceNotFoundException("Provider submission not found"));
+        var assignment=ownedAssignment(userId,answer.getAssignmentId());
+        var field=fieldRepository.findById(answer.getFieldId()).orElseThrow(() -> new ResourceNotFoundException("Custom field not found"));
+        var chosen=providerOptionRepository.findAllByAssignmentId(assignment.getAssignmentId());
+        RegistrationEditGuard.requireOptionsEditable(assignment,affectedOptions(assignment,chosen,field));
+        validateProviderField(userId,assignment,chosen.stream().map(ProviderServiceOption::getOptionId).collect(java.util.stream.Collectors.toSet()),field,value);
+    }
     private static final Set<String> SCOPES = Set.of(PROVIDER_REQUIREMENT, BOOKING_FIELD);
     private static final Set<String> REUSE_SCOPES = Set.of("ASSIGNMENT", "SERVICE", "PROVIDER");
     private static final Set<String> FIELD_TYPES = Set.of(
@@ -40,6 +50,7 @@ public class ServiceCustomFieldService {
     private final ProviderServiceApprovalService approvalService;
     private final ServiceSetupService serviceSetupService;
     private final ProviderProfileFields profileFields;
+    private final ProviderEvidenceLegacyGuard evidenceGuard;
 
     @Transactional
     public ServiceCustomFieldResponse create(Long serviceTypeId, ServiceCustomFieldRequest request) {
@@ -264,7 +275,7 @@ public class ServiceCustomFieldService {
                 if (field.isProfileBacked()) {
                     throw new IllegalArgumentException("This field uses your provider profile; update the profile instead");
                 }
-                own.ifPresent(deletes::add);
+                own.ifPresent(item -> { evidenceGuard.requireEditable("ANSWER",item.getSubmissionId(),assignment.getServiceProviderId()); deletes.add(item); });
                 continue;
             }
             if (field.isProfileBacked()) {
@@ -278,6 +289,7 @@ public class ServiceCustomFieldService {
             }
             validateProviderField(userId, assignment, selectedOptionIds, field, entry.value());
             if (own.isPresent()) {
+                evidenceGuard.requireEditable("ANSWER",own.get().getSubmissionId(),assignment.getServiceProviderId());
                 writes.add(stage(own.get(), assignment, field, entry.value()));
             } else {
                 Optional<ProviderCustomFieldSubmission> reused = findReusableSubmission(assignment, field);
@@ -368,6 +380,8 @@ public class ServiceCustomFieldService {
             Long reviewerId, Long submissionId, DocumentReviewRequest request) {
         ProviderCustomFieldSubmission item = submissionRepository.findById(submissionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Provider submission not found"));
+        var evidenceAssignment=assignmentRepository.findById(item.getAssignmentId()).orElseThrow(() -> new ResourceNotFoundException("Provider assignment not found"));
+        evidenceGuard.requireEditable("ANSWER",submissionId,evidenceAssignment.getServiceProviderId());
         ServiceCustomField field = fieldRepository.findById(item.getFieldId())
                 .orElseThrow(() -> new ResourceNotFoundException("Custom field not found"));
         if (!field.isRequiresApproval()) {

@@ -22,7 +22,7 @@ class ProviderDocumentServiceTest {
     private final ProviderServiceApprovalService approvals = mock(ProviderServiceApprovalService.class);
     private final com.jobhub.service.upload.S3PrivateDocumentService storage = mock(com.jobhub.service.upload.S3PrivateDocumentService.class);
     private final DocumentPartService parts = new DocumentPartService(storage);
-    private final ProviderDocumentService service = new ProviderDocumentService(profiles, providers, types, documents, approvals, parts);
+    private final ProviderDocumentService service = new ProviderDocumentService(profiles, providers, types, documents, approvals, parts,mock(ProviderEvidenceLegacyGuard.class));
     private final DocumentType type = new DocumentType();
 
     @BeforeEach void setup() {

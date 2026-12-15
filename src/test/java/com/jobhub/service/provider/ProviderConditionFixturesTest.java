@@ -91,7 +91,7 @@ class ProviderConditionFixturesTest {
         List<ServiceCustomField> pool = new ArrayList<>(controllers(fixtures).values());
         var catalog = new ServiceCustomFieldService(objectMapper, typeRepository, optionRepository,
                 customFieldRepository, customSubmissionRepository, providerOptionRepository, assignmentRepository,
-                profileService, approvals, serviceSetupService, profileFields);
+                profileService, approvals, serviceSetupService, profileFields, mock(ProviderEvidenceLegacyGuard.class));
         when(typeRepository.findById(1L)).thenReturn(Optional.of(new ServiceProviderType()));
         when(customFieldRepository.findAllByServiceProviderTypeIdOrderByDisplayOrderAscLabelAsc(1L)).thenReturn(pool);
         lenient().when(customFieldRepository.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -114,7 +114,7 @@ class ProviderConditionFixturesTest {
     @Test void ambiguousCodeAcrossOwnersIsRejected() throws Exception {
         var catalog = new ServiceCustomFieldService(objectMapper, typeRepository, optionRepository,
                 customFieldRepository, customSubmissionRepository, providerOptionRepository, assignmentRepository,
-                profileService, approvals, serviceSetupService, profileFields);
+                profileService, approvals, serviceSetupService, profileFields, mock(ProviderEvidenceLegacyGuard.class));
         var option = new ServiceOption(); option.setOptionId(4L); option.setServiceProviderTypeId(2L); option.setStatus("ACTIVE");
         when(typeRepository.findById(2L)).thenReturn(Optional.of(new ServiceProviderType()));
         when(optionRepository.findByOptionIdAndServiceProviderTypeId(4L, 2L)).thenReturn(Optional.of(option));
@@ -140,7 +140,7 @@ class ProviderConditionFixturesTest {
     @Test void unchangedLegacyConditionIsNotRevalidated() throws Exception {
         var catalog = new ServiceCustomFieldService(objectMapper, typeRepository, optionRepository,
                 customFieldRepository, customSubmissionRepository, providerOptionRepository, assignmentRepository,
-                profileService, approvals, serviceSetupService, profileFields);
+                profileService, approvals, serviceSetupService, profileFields, mock(ProviderEvidenceLegacyGuard.class));
         var legacy = new ServiceCustomField(); legacy.setFieldId(9L); legacy.setServiceProviderTypeId(1L);
         legacy.setScope("PROVIDER_REQUIREMENT"); legacy.setStatus("ACTIVE"); legacy.setCode("OLD"); legacy.setFieldType("TEXT");
         legacy.setConditionJson("{\"fieldCode\":\"GONE\",\"operator\":\"IN\"}");

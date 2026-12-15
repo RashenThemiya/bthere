@@ -37,11 +37,25 @@ import static org.mockito.Mockito.*;
         ProviderQualificationService.class,ProviderAvailabilityService.class,ProviderOptionAvailabilityService.class,
         ServiceCustomFieldService.class,ServiceSetupService.class,ProviderProfileFields.class,
         ProviderOnboardingService.class,ProviderCompletionCalculator.class,ProviderServiceApprovalService.class,
-        com.jobhub.service.customer.CustomerAvailabilityService.class})
+        com.jobhub.service.customer.CustomerAvailabilityService.class,ProviderEvidenceRevisionService.class,
+        com.jobhub.repository.account.AccountDeletionQueries.class,ProviderEvidenceUploadService.class,ProviderEvidenceRetentionService.class,ProviderEvidenceLegacyGuard.class})
 @Transactional(propagation=Propagation.NOT_SUPPORTED)
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 class RegistrationSubmissionIntegrationTest {
-    @TestConfiguration static class Config { @Bean ObjectMapper objectMapper() { return new ObjectMapper().findAndRegisterModules(); } }
+    @org.springframework.test.context.DynamicPropertySource
+    static void disposableMysql(org.springframework.test.context.DynamicPropertyRegistry properties) {
+        String url=System.getenv("EVIDENCE_TEST_MYSQL_URL");
+        if(url==null) return;
+        if(!url.matches("jdbc:mysql://127\\.0\\.0\\.1:33119/carehub_test(?:\\?.*)?")) throw new IllegalArgumentException("Only the isolated local evidence MySQL database is allowed");
+        properties.add("spring.datasource.url",() -> url);
+        properties.add("spring.datasource.driver-class-name",() -> "com.mysql.cj.jdbc.Driver");
+        properties.add("spring.datasource.username",() -> "root");
+        properties.add("spring.datasource.password",() -> "");
+    }
+    @TestConfiguration static class Config {
+        @Bean ObjectMapper objectMapper() { return new ObjectMapper().findAndRegisterModules(); }
+        @Bean jakarta.validation.Validator validator() { return new org.springframework.validation.beanvalidation.LocalValidatorFactoryBean(); }
+    }
     @MockitoBean ProviderProfileService profiles;
     @MockitoBean AuditService audit;
     @MockitoBean S3PrivateDocumentService storage;
@@ -60,6 +74,7 @@ class RegistrationSubmissionIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired ServiceProviderMarketRepository providerMarkets;
     @Autowired com.jobhub.service.customer.CustomerAvailabilityService customerAvailability;
+    @Autowired ProviderOptionAvailabilityService optionAvailability;
     ServiceProvider provider;
     ServiceProviderType type;
     ServiceOption option;
@@ -68,6 +83,10 @@ class RegistrationSubmissionIntegrationTest {
         jdbc.execute("DROP TABLE IF EXISTS provider_registration_submission");
         String sql=new String(getClass().getResourceAsStream("/db/migration/V015__registration_submission.sql").readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
         for(String statement:sql.split(";")) if(statement.contains("CREATE TABLE")) jdbc.execute(statement);
+        String revisionSql=new String(getClass().getResourceAsStream("/db/migration/V017__provider_evidence_revisions.sql").readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+        for(String statement:revisionSql.split(";")) if(statement.contains("CREATE TABLE provider_evidence_upload")) jdbc.execute(statement.replace("CREATE TABLE provider_evidence_upload","CREATE TABLE IF NOT EXISTS provider_evidence_upload"));
+        String retentionSql=new String(getClass().getResourceAsStream("/db/migration/V018__evidence_retention_queue.sql").readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+        for(String statement:retentionSql.split(";")) if(statement.contains("CREATE TABLE provider_evidence_gc")) jdbc.execute(statement.replace("CREATE TABLE provider_evidence_gc","CREATE TABLE IF NOT EXISTS provider_evidence_gc"));
         provider=new ServiceProvider(); provider.setUserId(new Random().nextLong(1,Long.MAX_VALUE)); provider.setStatus("ACTIVE"); provider.setVerificationStatus("APPROVED"); provider=providers.saveAndFlush(provider);
         when(profiles.findByUserId(anyLong())).thenAnswer(call -> providers.findByUserId(call.getArgument(0)).orElseThrow());
         type=new ServiceProviderType(); type.setName("Test "+UUID.randomUUID()); type.setStatus("ACTIVE"); type.setOptionsRequired(true); type.setMinimumOptionSelections(1); type=types.saveAndFlush(type);
@@ -86,6 +105,38 @@ class RegistrationSubmissionIntegrationTest {
     Submit submitBody(Session s,ServiceOption o) { return new Submit(s.configurationRevision(),body(o,List.of(),List.of())); }
     ServiceCustomField field(ServiceOption o,String kind) {
         var f=new ServiceCustomField(); f.setServiceProviderTypeId(type.getServiceProviderTypeId()); f.setOptionId(o.getOptionId()); f.setScope("PROVIDER_REQUIREMENT"); f.setCode("FIELD_"+UUID.randomUUID()); f.setLabel("Test field"); f.setStatus("ACTIVE"); f.setFieldType(kind); f.setRequired(true); f.setRequiresApproval(true); return fields.saveAndFlush(f);
+    }
+    ProviderServiceRegistrationRequest multipleBody(List<Long> ids) {
+        return new ProviderServiceRegistrationRequest(new ProviderTypeAssignmentRequest(type.getServiceProviderTypeId(),null),new UpdateProviderOptionsRequest(ids),
+                new UpdateProviderLanguagesRequest(List.of()),new UpdateProviderSkillsRequest(List.of()),List.of(),List.of(),List.of(),null,List.of(),List.of(),new ProviderCustomSubmissionRequest(List.of()));
+    }
+    @Test void independentOptionSchedulesCommitInOneReceiptAndRetryAtomically() {
+        type.setAvailabilityEnabled(true); types.saveAndFlush(type); var second=createOption();
+        var ids=List.of(option.getOptionId(),second.getOptionId());
+        var s=service.begin(provider.getUserId(),UUID.randomUUID().toString(),new Begin(type.getServiceProviderTypeId(),ids,false));
+        var monday=new ProviderScheduleRequest(false,false,List.of(new ProviderScheduleRequest.WeeklySlot(java.time.DayOfWeek.MONDAY,java.time.LocalTime.of(9,0),java.time.LocalTime.of(12,0))));
+        var friday=new ProviderScheduleRequest(false,true,List.of(new ProviderScheduleRequest.WeeklySlot(java.time.DayOfWeek.FRIDAY,null,null)));
+        var request=new Submit(s.configurationRevision(),multipleBody(ids),List.of(new OptionSchedule(ids.get(0),monday,List.of()),new OptionSchedule(ids.get(1),friday,List.of())));
+        var receipt=service.submit(provider.getUserId(),s.submissionId(),request);
+        assertThat(service.submit(provider.getUserId(),s.submissionId(),request)).isEqualTo(receipt);
+        assertThat(optionAvailability.getSchedule(provider.getUserId(),receipt.assignmentId(),ids.get(0)).weeklySlots().get(0).dayOfWeek()).isEqualTo(java.time.DayOfWeek.MONDAY);
+        assertThat(optionAvailability.getSchedule(provider.getUserId(),receipt.assignmentId(),ids.get(1)).weeklySlots().get(0).dayOfWeek()).isEqualTo(java.time.DayOfWeek.FRIDAY);
+    }
+    @Test void invalidSecondOptionScheduleRollsBackEveryOptionAndAssignment() {
+        type.setAvailabilityEnabled(true); types.saveAndFlush(type); var second=createOption(); var ids=List.of(option.getOptionId(),second.getOptionId());
+        var s=service.begin(provider.getUserId(),UUID.randomUUID().toString(),new Begin(type.getServiceProviderTypeId(),ids,false));
+        var good=new ProviderScheduleRequest(true,true,List.of()); var bad=new ProviderScheduleRequest(false,false,List.of());
+        assertThatThrownBy(() -> service.submit(provider.getUserId(),s.submissionId(),new Submit(s.configurationRevision(),multipleBody(ids),List.of(new OptionSchedule(ids.get(0),good,List.of()),new OptionSchedule(ids.get(1),bad,List.of())))))
+                .isInstanceOf(InvalidFieldsException.class);
+        assertThat(assignments.findAllByServiceProviderId(provider.getServiceProviderId())).isEmpty();
+        assertThat(selected.findByProviderIdAndOptionId(provider.getServiceProviderId(),ids.get(0))).isEmpty();
+        assertThat(service.get(provider.getUserId(),s.submissionId()).state()).isEqualTo("OPEN");
+    }
+    @Test void optionSchedulesMustCoverSelectionExactlyWithoutDuplicatesOrForeignOptions() {
+        var s=begin(option); var good=new ProviderScheduleRequest(true,true,List.of());
+        assertThatThrownBy(() -> service.submit(provider.getUserId(),s.submissionId(),new Submit(s.configurationRevision(),body(option,List.of(),List.of()),List.of(new OptionSchedule(999999L,good,List.of())))))
+                .isInstanceOf(InvalidFieldsException.class);
+        assertThat(assignments.findAllByServiceProviderId(provider.getServiceProviderId())).isEmpty();
     }
     @Test void localDraftSessionDoesNotEnrollAndDuplicateSubmitRecoversTheSameReceipt() {
         var s=begin(option);
@@ -238,11 +289,13 @@ class RegistrationSubmissionIntegrationTest {
     @Test void receiptDatabaseFailureRollsBackAllEnrollmentWrites() {
         var s=begin(option);
         jdbc.execute("ALTER TABLE provider_registration_submission ADD CONSTRAINT fail_receipt CHECK (state <> 'SUBMITTED')");
-        assertThatThrownBy(() -> service.submit(provider.getUserId(),s.submissionId(),submitBody(s,option))).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> service.submit(provider.getUserId(),s.submissionId(),submitBody(s,option))).isInstanceOf(org.springframework.dao.DataAccessException.class);
         assertThat(assignments.findAllByServiceProviderId(provider.getServiceProviderId())).isEmpty();
         assertThat(selected.findByProviderIdAndOptionId(provider.getServiceProviderId(),option.getOptionId())).isEmpty();
         assertThat(service.get(provider.getUserId(),s.submissionId()).state()).isEqualTo("OPEN");
-        jdbc.execute("ALTER TABLE provider_registration_submission DROP CONSTRAINT fail_receipt");
+        try(var connection=jdbc.getDataSource().getConnection()) {
+            jdbc.execute("ALTER TABLE provider_registration_submission DROP "+(connection.getMetaData().getDatabaseProductName().equals("MySQL")?"CHECK":"CONSTRAINT")+" fail_receipt");
+        } catch(java.sql.SQLException error) { throw new IllegalStateException(error); }
         assertThat(service.submit(provider.getUserId(),s.submissionId(),submitBody(s,option)).submissionState()).isEqualTo("SUBMITTED");
     }
     @Test void distinctConcurrentSessionsCannotDuplicateTheSameOption() throws Exception {

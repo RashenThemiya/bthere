@@ -28,6 +28,7 @@ public class ProviderQualificationService {
     private final ProviderProfessionalCertificateRepository certificateRepository;
     private final ProviderEducationQualificationRepository educationRepository;
     private final ProviderServiceApprovalService approvalService;
+    private final ProviderEvidenceLegacyGuard evidenceGuard;
 
     @Transactional
     public List<ProviderSkillResponse> replaceSkills(
@@ -190,6 +191,7 @@ public class ProviderQualificationService {
     ) {
         ProviderProfessionalCertificate item = certificateRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Certificate was not found"));
+        evidenceGuard.requireEditable("CERTIFICATE",id,assignmentRepository.findById(item.getAssignmentId()).orElseThrow(() -> new ResourceNotFoundException("Provider assignment not found")).getServiceProviderId());
         applyReview(item, reviewerId, request);
         item = certificateRepository.save(item);
         refreshByAssignment(item.getAssignmentId());
@@ -202,6 +204,7 @@ public class ProviderQualificationService {
     ) {
         ProviderEducationQualification item = educationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Education qualification was not found"));
+        evidenceGuard.requireEditable("EDUCATION",id,assignmentRepository.findById(item.getAssignmentId()).orElseThrow(() -> new ResourceNotFoundException("Provider assignment not found")).getServiceProviderId());
         applyReview(item, reviewerId, request);
         item = educationRepository.save(item);
         refreshByAssignment(item.getAssignmentId());
