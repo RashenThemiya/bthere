@@ -39,6 +39,16 @@ public class NotificationSocketHandler extends TextWebSocketHandler {
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
         try {
+            long minute=System.currentTimeMillis()/60000;
+            var attributes=session.getAttributes();
+            synchronized(attributes) {
+                if(!java.util.Objects.equals(attributes.get("notifications.frameMinute"),minute)) {
+                    attributes.put("notifications.frameMinute",minute);attributes.put("notifications.frameCount",0);
+                }
+                int count=(Integer)attributes.get("notifications.frameCount")+1;attributes.put("notifications.frameCount",count);
+                if(count>60) {session.close(CloseStatus.POLICY_VIOLATION.withReason("Message rate exceeded"));return;}
+            }
+            if(message.getPayloadLength()>1024) {session.close(CloseStatus.TOO_BIG_TO_PROCESS);return;}
             if ("PING".equals(mapper.readTree(message.getPayload()).path("type").asText())) {
                 sockets.send(session, SocketPong.INSTANCE);
             }

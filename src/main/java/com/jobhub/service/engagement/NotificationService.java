@@ -28,8 +28,10 @@ import java.util.Map;
 public class NotificationService {
     public static final String CUSTOMER = "CUSTOMER", PROVIDER = "PROVIDER";
     static final int MAX_PAGE_SIZE = 50;
+    private static final com.fasterxml.jackson.databind.ObjectMapper CONTEXT_MAPPER=new com.fasterxml.jackson.databind.ObjectMapper();
 
     static final Map<String, String[]> CUSTOMER_TEXT = Map.ofEntries(
+            Map.entry("CHAT_MESSAGE_FROM_PROVIDER", t("New message", "Open the app to read your new message.")),
             Map.entry("PROVIDER_ACCEPTED", t("Provider found", "A provider accepted your request. Confirm and pay to secure your booking.")),
             Map.entry("BOOKING_CONFIRMED", t("Booking confirmed", "Your booking is confirmed. Open the app for the details.")),
             Map.entry("PROVIDER_EN_ROUTE", t("Provider on the way", "Your provider is on the way. Track them live in the app.")),
@@ -52,6 +54,8 @@ public class NotificationService {
             Map.entry("NO_SHOW_RESOLVED", t("No-show report resolved", "The no-show report on your booking was reviewed. Open the app for the outcome.")));
 
     static final Map<String, String[]> PROVIDER_TEXT = Map.ofEntries(
+            Map.entry("CHAT_MESSAGE_FROM_CUSTOMER", t("New message", "Open the app to read your new message.")),
+            Map.entry("CHAT_MESSAGE_FROM_PROVIDER", t("New message", "Open the app to read your new message.")),
             Map.entry("BOOKING_OFFER", t("New booking request", "A customer requested your service. Accept before the offer expires.")),
             Map.entry("OFFER_EXPIRED", t("Booking request expired", "A booking request you received expired before it was accepted.")),
             Map.entry("PAYMENT_METHOD_CHANGED", t("Payment method changed", "The customer changed the payment method for this booking.")),
@@ -66,6 +70,8 @@ public class NotificationService {
 
     private final NotificationRepository notifications;
     private final ApplicationEventPublisher events;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private GeneralNoticeWriter generalWriter;
 
     private static String[] t(String title, String message) {
         return new String[]{title, message};
@@ -81,6 +87,7 @@ public class NotificationService {
         String audience = event.getUserId().equals(customerUserId) ? CUSTOMER : PROVIDER;
         String[] text = (CUSTOMER.equals(audience) ? CUSTOMER_TEXT : PROVIDER_TEXT).get(event.getEventType());
         if (text == null || notifications.existsByEventId(event.getEventId())) return;
+        if(generalWriter!=null&&!generalWriter.claim(event.getUserId(),audience,"BOOKING_EVENT",event.getEventId().toString()))return;
         var n = new Notification();
         n.setUserId(event.getUserId());
         n.setAudience(audience);
@@ -90,6 +97,7 @@ public class NotificationService {
         n.setEventId(event.getEventId());
         n.setRequestId(event.getRequestId());
         n.setJobId(jobId != null ? jobId : event.getJobId());
+        n.setOfferId(event.getOfferId());
         n.setReferenceType("BOOKING_REQUEST");
         n.setReferenceId(event.getRequestId());
         notifications.save(n);
@@ -104,6 +112,11 @@ public class NotificationService {
     public void recordAccountNotice(Long userId, String audience, String type, String title, String message,
                                     String referenceType, Long referenceId) {
         if (userId == null) return;
+        if(generalWriter!=null) {
+            generalWriter.write(userId,PROVIDER.equals(audience)||"SERVICE_PROVIDER".equals(audience)?PROVIDER:CUSTOMER,type,title,message,referenceType,referenceId,
+                    type.startsWith("WITHDRAWAL_")?referenceType+":"+referenceId+":"+type:java.util.UUID.randomUUID().toString(),Map.of());
+            return;
+        }
         var n = new Notification();
         n.setUserId(userId);
         n.setAudience(PROVIDER.equals(audience) ? PROVIDER : CUSTOMER);
@@ -116,10 +129,32 @@ public class NotificationService {
         events.publishEvent(new NotificationEvents.Created(n.getUserId(), n.getAudience(), view(n)));
     }
 
+    /** Authoritative business services supply a stable operation identity; no arbitrary client payload is accepted. */
+    @Transactional
+    public void providerNotice(Long userId,String type,String referenceType,Long referenceId,String operationKey,Map<String,String> context) {
+        if(generalWriter!=null && userId!=null) {
+            var text=GeneralNoticeCatalog.text(type);
+            generalWriter.write(userId,PROVIDER,type,text[0],text[1],referenceType,referenceId,operationKey,context);
+        }
+    }
+
+    @Transactional(readOnly=true)
+    public NotificationView detail(Long userId,String audience,Long id) { return view(owned(userId,audience,id)); }
+
     @Transactional(readOnly = true)
     public Page<NotificationView> list(Long userId, String audience, boolean unreadOnly, int page, int size) {
         var pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
         return notifications.inbox(userId, audience, unreadOnly, pageable).map(NotificationService::view);
+    }
+    @Transactional(readOnly=true)
+    public Page<NotificationView> list(Long user,String audience,boolean unread,int page,int size,String category,String type) {
+        if(category==null&&type==null)return list(user,audience,unread,page,size);
+        if(category!=null&&!java.util.Set.of("BOOKING","SERVICE","VERIFICATION","FINANCE","ACCOUNT","SUPPORT","CHAT","GENERAL").contains(category))
+            throw new com.jobhub.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,"INVALID_NOTIFICATION_CATEGORY","Unknown notification category");
+        var types=new java.util.HashSet<String>();types.addAll(CUSTOMER_TEXT.keySet());types.addAll(PROVIDER_TEXT.keySet());types.addAll(GeneralNoticeCatalog.types());types.addAll(java.util.List.of("WITHDRAWAL_PAID","WITHDRAWAL_REJECTED"));
+        types.removeIf(t -> category!=null&&!category.equals(GeneralNoticeCatalog.category(t)) || type!=null&&!type.equals(t));
+        if(types.isEmpty())types.add("__NO_MATCH__");
+        return notifications.filteredInbox(user,audience,unread,types,PageRequest.of(Math.max(0,page),Math.min(Math.max(size,1),MAX_PAGE_SIZE))).map(NotificationService::view);
     }
 
     @Transactional(readOnly = true)
@@ -132,7 +167,7 @@ public class NotificationService {
         var n = owned(userId, audience, notificationId);
         if (!n.isRead()) {
             n.setRead(true);
-            n.setReadAt(LocalDateTime.now());
+            n.setReadAt(LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
             events.publishEvent(new NotificationEvents.UnreadChanged(userId, audience));
         }
         return view(n);
@@ -140,7 +175,7 @@ public class NotificationService {
 
     @Transactional
     public ReadAll markAllRead(Long userId, String audience) {
-        int updated = notifications.markAllRead(userId, audience, LocalDateTime.now());
+        int updated = notifications.markAllRead(userId, audience, LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
         if (updated > 0) events.publishEvent(new NotificationEvents.UnreadChanged(userId, audience));
         return new ReadAll(updated, notifications.countUnread(userId, audience));
     }
@@ -158,11 +193,17 @@ public class NotificationService {
     }
 
     /** Timestamps are stored as server-local LocalDateTime (CreatedEntity); expose them as UTC instants. */
-    private static NotificationView view(Notification n) {
+    static NotificationView view(Notification n) {
         var zone = ZoneId.systemDefault();
         return new NotificationView(n.getNotificationId(), n.getNotificationType(), n.getTitle(), n.getMessage(),
                 n.getRequestId(), n.getJobId(), n.isRead(),
                 n.getReadAt() == null ? null : n.getReadAt().atZone(zone).toInstant(),
-                n.getCreatedAt() == null ? null : n.getCreatedAt().atZone(zone).toInstant());
+                n.getCreatedAt() == null ? null : n.getCreatedAt().atZone(zone).toInstant(),
+                n.getEventId(),n.getOfferId(),n.getReferenceType(),n.getReferenceId(),GeneralNoticeCatalog.category(n.getNotificationType()),context(n.getContextJson()));
+    }
+    private static Map<String,String> context(String json) {
+        if(json==null)return Map.of();
+        try { return CONTEXT_MAPPER.readValue(json,new com.fasterxml.jackson.core.type.TypeReference<Map<String,String>>(){}); }
+        catch(Exception e) { return Map.of(); }
     }
 }

@@ -14,23 +14,26 @@ import java.time.LocalDateTime;
 public class BookingDeviceController {
     private final UserDeviceRepository devices;
     private final UserRepository users;
-    public record Registration(@NotBlank @Size(max=255) String token,
+    private final com.jobhub.service.engagement.DeviceRegistrationService registration;
+    public record Registration(@NotBlank @Size(max=4096) String token,
                                @NotBlank @Pattern(regexp="ANDROID|IOS") String platform,
-                               @Size(max=100) String deviceName) {}
+                               @Size(max=100) String deviceName,
+                               @Pattern(regexp="[A-Za-z0-9_-]{8,100}") String installationId,
+                               @Pattern(regexp="CUSTOMER|PROVIDER") String app,
+                               @Pattern(regexp="GRANTED|DENIED|PROVISIONAL|UNKNOWN") String notificationPermission) {
+        public Registration(String token,String platform,String name) {this(token,platform,name,null,null,null);}
+        @Override public String toString(){return "DeviceRegistration[REDACTED]";}
+    }
     public record Registered(Long deviceId) {}
-    @PostMapping @Transactional
+    @PostMapping
     public Registered register(@AuthenticationPrincipal AuthenticatedUser user,@Valid @RequestBody Registration input) {
-        users.lockById(user.id()).orElseThrow();
-        var matching=devices.findAllByDeviceToken(input.token());
-        matching.forEach(d -> d.setStatus("INACTIVE"));
-        var device=matching.stream().filter(d -> user.id().equals(d.getUserId())).findFirst().orElseGet(UserDevice::new);
-        device.setUserId(user.id());device.setDeviceToken(input.token());device.setPlatform(input.platform());
-        device.setDeviceName(input.deviceName());device.setStatus("ACTIVE");device.setLastActiveAt(LocalDateTime.now(java.time.ZoneOffset.UTC));
-        devices.saveAndFlush(device);
-        var active=devices.findAllByUserIdAndStatusOrderByDeviceIdDesc(user.id(),"ACTIVE");
-        // Bound fanout and retain the most recently registered devices.
-        active.stream().filter(d -> !d.getDeviceId().equals(device.getDeviceId())).skip(9).forEach(d -> d.setStatus("INACTIVE"));
-        return new Registered(device.getDeviceId());
+        return new Registered(registration.register(user,input));
+    }
+    @PostMapping("/{id}/heartbeat") @Transactional
+    public Registered heartbeat(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id) {
+        var d=devices.findById(id).filter(v -> user.id().equals(v.getUserId())&&"ACTIVE".equals(v.getStatus()))
+                .orElseThrow(() -> new com.jobhub.exception.ResourceNotFoundException("Device not found"));
+        d.setLastActiveAt(LocalDateTime.now(java.time.ZoneOffset.UTC));return new Registered(id);
     }
     @DeleteMapping("/{id}") @Transactional
     public void unregister(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id) {

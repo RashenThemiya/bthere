@@ -57,17 +57,26 @@ public class BookingPushGateway {
     private JsonNode credentials;
     private String accessToken;
     private Instant tokenExpiry=Instant.EPOCH;
+    @Value("${booking.push.enabled:true}") private boolean pushEnabled=true;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.repository.engagement.NotificationRepository inbox;
     public BookingPushGateway(ObjectMapper mapper,@Value("${booking.push.service-account-file:}") String path,
                               @Value("${booking.push.service-account-json:}") String json){
         this.mapper=mapper;this.credentialsPath=path==null?"":path.trim();this.credentialsJson=json==null?"":json.trim();
     }
-    public boolean enabled(){return !credentialsJson.isEmpty() || !credentialsPath.isEmpty();}
+    public boolean enabled(){return pushEnabled&&(!credentialsJson.isEmpty() || !credentialsPath.isEmpty());}
     public boolean send(String deviceToken,BookingDispatchEvent event) throws Exception {
+        return sendMessage(message(deviceToken,event,Instant.now()));
+    }
+    public boolean sendGeneral(String deviceToken,com.jobhub.entity.engagement.Notification notice) throws Exception {
+        return sendMessage(generalMessage(deviceToken,notice,Instant.now()));
+    }
+    private boolean sendMessage(ObjectNode message) throws Exception {
         var credentials=credentials();
         String project=credentials.path("project_id").asText();
         if(!project.matches("[a-z][a-z0-9-]{4,62}")) throw new IllegalStateException("Invalid push project");
         String token=token(credentials);
-        var body=mapper.createObjectNode();body.set("message",message(deviceToken,event,Instant.now()));
+        var body=mapper.createObjectNode();body.set("message",message);
         var response=client.send(HttpRequest.newBuilder(URI.create("https://fcm.googleapis.com/v1/projects/"+project+"/messages:send"))
                 .timeout(Duration.ofSeconds(5)).header("Authorization","Bearer "+token).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),HttpResponse.BodyHandlers.ofString());
@@ -88,6 +97,8 @@ public class BookingPushGateway {
         var data=message.putObject("data");
         data.put("eventId",event.getEventId().toString());data.put("requestId",event.getRequestId().toString());
         data.put("type",event.getEventType());
+        data.put("serverTime",now.toString());
+        if(inbox!=null)inbox.findByEventId(event.getEventId()).ifPresent(n -> data.put("notificationId",n.getNotificationId().toString()));
         if(event.getOfferId()!=null)data.put("offerId",event.getOfferId().toString());
         if(event.getJobId()!=null)data.put("jobId",event.getJobId().toString());
         if(event.getExpiresAt()!=null)data.put("expiresAt",event.getExpiresAt().toString());
@@ -108,6 +119,7 @@ public class BookingPushGateway {
         }
         boolean alert=visible!=null;
         var apns=message.putObject("apns");var headers=apns.putObject("headers");headers.put("apns-expiration",Long.toString(now.getEpochSecond()+ttl));
+        headers.put("apns-push-type",alert?"alert":"background");
         headers.put("apns-priority",alert?"10":"5");
         var aps=apns.putObject("payload").putObject("aps");aps.put("content-available",1);
         if(ringing){
@@ -119,6 +131,32 @@ public class BookingPushGateway {
             aps.put("thread-id",tag);
         } else if(alert) aps.put("sound","default");
         return message;
+    }
+    /** General notifications share the credential/token transport, but never use the ringing booking channel. */
+    public ObjectNode generalMessage(String token,com.jobhub.entity.engagement.Notification n,Instant now) {
+        var out=mapper.createObjectNode();out.put("token",token);
+        String[] text;
+        try {text=com.jobhub.service.engagement.GeneralNoticeCatalog.text(n.getNotificationType());}
+        catch(IllegalArgumentException e) {text=new String[]{"Account update","An update is available. Open the app for details."};}
+        var data=out.putObject("data");data.put("notificationId",n.getNotificationId().toString());data.put("type",n.getNotificationType());
+        data.put("serverTime",now.toString());data.put("category",com.jobhub.service.engagement.GeneralNoticeCatalog.category(n.getNotificationType()));
+        if(n.getReferenceType()!=null)data.put("referenceType",n.getReferenceType());
+        if(n.getReferenceId()!=null)data.put("referenceId",n.getReferenceId().toString());
+        if(n.getContextJson()!=null)try {
+            var context=mapper.readTree(n.getContextJson());
+            context.fields().forEachRemaining(e -> {
+                if(java.util.Set.of("assignmentId","optionIds","documentId","revisionId","certificateId","educationId","transactionId","ticketId","withdrawalId","status").contains(e.getKey())
+                        && e.getValue().isTextual()&&e.getValue().asText().matches("[A-Za-z0-9_\\[\\], -]{1,2048}"))data.put(e.getKey(),e.getValue().asText());
+            });
+        } catch(Exception e) {throw new IllegalArgumentException("Invalid notification context");}
+        var visible=out.putObject("notification");visible.put("title",text[0]);visible.put("body",text[1]);
+        var android=out.putObject("android");android.put("priority","NORMAL");android.put("ttl","3600s");
+        android.put("collapse_key","notice-"+n.getNotificationId());
+        var display=android.putObject("notification");display.put("channel_id","general_updates");display.put("sound","default");display.put("tag","notice-"+n.getNotificationId());
+        var apns=out.putObject("apns");var headers=apns.putObject("headers");headers.put("apns-push-type","alert");headers.put("apns-priority","10");
+        headers.put("apns-expiration",Long.toString(now.plusSeconds(3600).getEpochSecond()));
+        apns.putObject("payload").putObject("aps").put("sound","default");
+        return out;
     }
     private synchronized JsonNode credentials() throws Exception {
         if(credentials!=null)return credentials;

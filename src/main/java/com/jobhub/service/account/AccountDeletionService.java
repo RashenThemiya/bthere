@@ -167,6 +167,7 @@ public class AccountDeletionService {
         open.forEach(s -> s.setRevokedAt(now));
         sessions.saveAll(open);
         queries.deleteDevices(userId);
+        queries.deleteNotifications(userId);
         queries.deleteVerificationTokens(userId);
 
         for (var method : queries.paymentInstruments(userId)) {

@@ -67,8 +67,12 @@ class NotificationServiceTest {
     void silentAndSelfCausedEventsAreSkipped() {
         service.record(event(3, PROVIDER_USER, "OFFER_CANCELLED"), CUSTOMER_USER, null);
         service.record(event(4, PROVIDER_USER, "COMPLETION_REQUESTED"), CUSTOMER_USER, 7L);
-        service.record(event(5, CUSTOMER_USER, "CHAT_MESSAGE_FROM_PROVIDER"), CUSTOMER_USER, 7L);
         verify(notifications, never()).save(any());
+    }
+    @Test
+    void chatPushEventsAlsoCreateRecoverableInboxRows() {
+        service.record(event(5,CUSTOMER_USER,"CHAT_MESSAGE_FROM_PROVIDER"),CUSTOMER_USER,7L);
+        assertThat(saved().getNotificationType()).isEqualTo("CHAT_MESSAGE_FROM_PROVIDER");
     }
 
     @Test

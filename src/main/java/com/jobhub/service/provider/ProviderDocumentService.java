@@ -28,6 +28,8 @@ import org.springframework.data.domain.Pageable;
 @Service
 @RequiredArgsConstructor
 public class ProviderDocumentService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
 
     private static final Set<String> REVIEW_STATUSES = Set.of(
             "PENDING",
@@ -216,6 +218,7 @@ public class ProviderDocumentService {
             throw new IllegalArgumentException("Rejection reason is required");
         }
 
+        String priorReviewStatus=document.getVerificationStatus();
         document.setVerificationStatus(request.status());
         document.setVerifiedBy(reviewerId);
         document.setVerifiedAt(LocalDateTime.now());
@@ -228,6 +231,7 @@ public class ProviderDocumentService {
                 .orElse(null);
         ServiceProviderDocument saved = documentRepository.save(document);
         approvalService.refreshProviderApprovals(document.getServiceProviderId());
+        if(notices!=null && !java.util.Objects.equals(priorReviewStatus,request.status()))notices.providerId(document.getServiceProviderId(),"DOCUMENT_REVIEW_UPDATED","DOCUMENT",documentId,"document:"+documentId+":"+document.getVerifiedAt(),Map.of("documentId",documentId.toString(),"status",request.status()));
         return toResponse(
                 saved,
                 type == null ? null : type.getName()

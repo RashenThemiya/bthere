@@ -50,6 +50,8 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class AuthenticationService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.DeviceSessionLifecycle deviceLifecycle;
 
     private static final Set<String> SOCIAL_LOGIN_ROLES = Set.of(
             "CUSTOMER",
@@ -329,6 +331,7 @@ public class AuthenticationService {
     public void logout(RefreshTokenRequest request) {
         String tokenHash = refreshTokenService.hash(request.refreshToken());
         userSessionRepository.findByRefreshTokenHash(tokenHash).ifPresent(session -> {
+            if(deviceLifecycle!=null)deviceLifecycle.revoke(session);
             if (session.getRevokedAt() == null) {
                 session.setRevokedAt(LocalDateTime.now());
                 userSessionRepository.save(session);
@@ -343,6 +346,7 @@ public class AuthenticationService {
                 .findAllByUserIdAndRevokedAtIsNull(userId);
         sessions.forEach(session -> session.setRevokedAt(now));
         userSessionRepository.saveAll(sessions);
+        if(deviceLifecycle!=null)deviceLifecycle.all(userId);
     }
 
     @Transactional

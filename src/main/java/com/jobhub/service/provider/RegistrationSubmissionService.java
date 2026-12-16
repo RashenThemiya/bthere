@@ -29,6 +29,8 @@ import static com.jobhub.service.provider.RegistrationSubmissionStore.error;
 
 @Service @RequiredArgsConstructor
 public class RegistrationSubmissionService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
     private final RegistrationSubmissionStore store;
     private final PlatformTransactionManager transactions;
     private final EntityManager em;
@@ -178,6 +180,7 @@ public class RegistrationSubmissionService {
             em.flush();
             usedFiles.forEach(f -> store.fileState(f.id(),"COMMITTED"));
             store.commit(id,payloadHash,json(receipt));
+            if(notices!=null)notices.provider(userId,"SERVICE_APPLICATION_SUBMITTED","SERVICE_ASSIGNMENT",receipt.assignmentId(),"submission:"+id,Map.of("assignmentId",receipt.assignmentId().toString(),"optionIds",json(receipt.optionIds())));
             return receipt;
         });
     }

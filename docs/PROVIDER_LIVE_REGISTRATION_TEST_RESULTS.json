@@ -1,0 +1,334 @@
+{
+  "host": "https://jobhub.pentarixlabs.com",
+  "verifiedAt": "2026-12-16T10:16:52.180892+00:00",
+  "syntheticProviderUserId": 45,
+  "providerId": 25,
+  "registration": {
+    "independentSchedules": {
+      "httpStatus": 200,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 10:16:53 GMT",
+        "Content-Type": "application/json"
+      },
+      "session": {
+        "submissionId": "dd5419f8-1f2e-4231-bcc8-6b647cd1981b",
+        "state": "SUBMITTED",
+        "configurationRevision": "eea4e057ba3a830a9db1577d21459631789e209b81b7ae1330bcb1dec06e0f7c",
+        "expiresAt": "2026-12-17T10:07:37.735057Z"
+      },
+      "receiptProjection": {
+        "submissionId": "dd5419f8-1f2e-4231-bcc8-6b647cd1981b",
+        "submissionState": "SUBMITTED",
+        "submittedAt": "2026-12-16T10:09:42.209474804Z",
+        "assignmentId": 49,
+        "optionIds": [
+          1,
+          2
+        ],
+        "providerOptionIds": [
+          106,
+          107
+        ],
+        "setupComplete": true,
+        "verificationStatus": "PENDING"
+      }
+    },
+    "qualifications": {
+      "httpStatus": 200,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 10:16:54 GMT",
+        "Content-Type": "application/json"
+      },
+      "session": {
+        "submissionId": "3eabf07f-d280-44a8-a5c9-adfac45edd39",
+        "state": "SUBMITTED",
+        "configurationRevision": "55a1f9ea083fa4bccd50a1875e83ceac9c8d1a2337f966c986bed55e47b3fea9",
+        "expiresAt": "2026-12-17T10:12:42.234351Z"
+      },
+      "receiptProjection": {
+        "submissionId": "3eabf07f-d280-44a8-a5c9-adfac45edd39",
+        "submissionState": "SUBMITTED",
+        "submittedAt": "2026-12-16T10:13:09.659864446Z",
+        "assignmentId": 51,
+        "optionIds": [
+          7
+        ],
+        "providerOptionIds": [
+          109
+        ],
+        "setupComplete": true,
+        "verificationStatus": "PENDING"
+      }
+    }
+  },
+  "evidence": {
+    "DOCUMENT": {
+      "targetId": 52,
+      "httpStatus": 200,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 10:16:55 GMT",
+        "Content-Type": "application/json",
+        "ETag": "\"e7d928181c1cae8306ca70efe1b3e0cdb32a647fbd46d33a7e0bacb166f2c59e\""
+      },
+      "sanitizedProjection": {
+        "effectiveRevisionId": "75acdcdb-7898-405e-bda7-ccaa0c1fd460",
+        "effectiveHash": "e7d928181c1cae8306ca70efe1b3e0cdb32a647fbd46d33a7e0bacb166f2c59e",
+        "effective": {
+          "verificationStatus": "PENDING",
+          "payload": "<redacted>"
+        },
+        "revisions": [
+          {
+            "revisionId": "75acdcdb-7898-405e-bda7-ccaa0c1fd460",
+            "kind": "DOCUMENT",
+            "targetId": 52,
+            "operation": "BASELINE",
+            "priorRevisionId": null,
+            "baseRevisionId": null,
+            "state": "BASELINE",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:11:35.512209Z",
+            "reviewedAt": null
+          },
+          {
+            "revisionId": "3515358e-1e28-4f46-a65c-bc4848caaf16",
+            "kind": "DOCUMENT",
+            "targetId": 52,
+            "operation": "CORRECT",
+            "priorRevisionId": null,
+            "baseRevisionId": "75acdcdb-7898-405e-bda7-ccaa0c1fd460",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:11:35.552955Z",
+            "reviewedAt": "2026-12-16T10:11:38.544167Z"
+          },
+          {
+            "revisionId": "6527775b-f021-47ae-a3e6-bfe07a90bce0",
+            "kind": "DOCUMENT",
+            "targetId": 52,
+            "operation": "RESUBMIT",
+            "priorRevisionId": "3515358e-1e28-4f46-a65c-bc4848caaf16",
+            "baseRevisionId": "75acdcdb-7898-405e-bda7-ccaa0c1fd460",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:11:40.112602Z",
+            "reviewedAt": "2026-12-16T10:11:40.911879Z"
+          },
+          {
+            "revisionId": "8a84f8d5-9566-4731-ad36-6472af9db34f",
+            "kind": "DOCUMENT",
+            "targetId": 52,
+            "operation": "REPLACE",
+            "priorRevisionId": null,
+            "baseRevisionId": "75acdcdb-7898-405e-bda7-ccaa0c1fd460",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:15:35.679332Z",
+            "reviewedAt": "2026-12-16T10:15:36.475153Z"
+          }
+        ]
+      }
+    },
+    "ANSWER": {
+      "targetId": 75,
+      "httpStatus": 200,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 10:16:56 GMT",
+        "Content-Type": "application/json",
+        "ETag": "\"4dfc6fcdfd7200b678e7cfa773e742af30e82e5be156cde5dc7755319d5793a7\""
+      },
+      "sanitizedProjection": {
+        "effectiveRevisionId": "b10c41c7-3412-4815-8175-6e59fca0c26c",
+        "effectiveHash": "4dfc6fcdfd7200b678e7cfa773e742af30e82e5be156cde5dc7755319d5793a7",
+        "effective": {
+          "verificationStatus": "PENDING",
+          "payload": "<redacted>"
+        },
+        "revisions": [
+          {
+            "revisionId": "b10c41c7-3412-4815-8175-6e59fca0c26c",
+            "kind": "ANSWER",
+            "targetId": 75,
+            "operation": "BASELINE",
+            "priorRevisionId": null,
+            "baseRevisionId": null,
+            "state": "BASELINE",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:13:40.411479Z",
+            "reviewedAt": null
+          },
+          {
+            "revisionId": "03505282-3d4b-4429-ac57-588f21acc811",
+            "kind": "ANSWER",
+            "targetId": 75,
+            "operation": "CORRECT",
+            "priorRevisionId": null,
+            "baseRevisionId": "b10c41c7-3412-4815-8175-6e59fca0c26c",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:13:40.413315Z",
+            "reviewedAt": "2026-12-16T10:13:42.752917Z"
+          }
+        ]
+      }
+    },
+    "CERTIFICATE": {
+      "targetId": 4,
+      "httpStatus": 200,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 10:16:57 GMT",
+        "Content-Type": "application/json",
+        "ETag": "\"45593d841e5c34d85e655844477b9243a92df941f67d970a23f99cf4350704a2\""
+      },
+      "sanitizedProjection": {
+        "effectiveRevisionId": "dfe257f1-be7d-4317-8de9-c4e5f2a6eaf6",
+        "effectiveHash": "45593d841e5c34d85e655844477b9243a92df941f67d970a23f99cf4350704a2",
+        "effective": {
+          "verificationStatus": "PENDING",
+          "payload": "<redacted>"
+        },
+        "revisions": [
+          {
+            "revisionId": "dfe257f1-be7d-4317-8de9-c4e5f2a6eaf6",
+            "kind": "CERTIFICATE",
+            "targetId": 4,
+            "operation": "BASELINE",
+            "priorRevisionId": null,
+            "baseRevisionId": null,
+            "state": "BASELINE",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:13:45.963189Z",
+            "reviewedAt": null
+          },
+          {
+            "revisionId": "3a464cfd-f5cb-4184-97ee-e950b4a2c531",
+            "kind": "CERTIFICATE",
+            "targetId": 4,
+            "operation": "CORRECT",
+            "priorRevisionId": null,
+            "baseRevisionId": "dfe257f1-be7d-4317-8de9-c4e5f2a6eaf6",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:13:45.965262Z",
+            "reviewedAt": "2026-12-16T10:13:49.352753Z"
+          },
+          {
+            "revisionId": "2336d663-8638-4d88-a7e2-648957734d4e",
+            "kind": "CERTIFICATE",
+            "targetId": 4,
+            "operation": "RENEW",
+            "priorRevisionId": null,
+            "baseRevisionId": "dfe257f1-be7d-4317-8de9-c4e5f2a6eaf6",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:15:39.266962Z",
+            "reviewedAt": "2026-12-16T10:15:40.493887Z"
+          },
+          {
+            "revisionId": "ab80d4d6-db86-4ff3-a03f-c364409fb02b",
+            "kind": "CERTIFICATE",
+            "targetId": 4,
+            "operation": "DELETE",
+            "priorRevisionId": null,
+            "baseRevisionId": "dfe257f1-be7d-4317-8de9-c4e5f2a6eaf6",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:15:50.335756Z",
+            "reviewedAt": "2026-12-16T10:15:51.340158Z"
+          }
+        ]
+      }
+    },
+    "EDUCATION": {
+      "targetId": 2,
+      "httpStatus": 200,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 10:16:57 GMT",
+        "Content-Type": "application/json",
+        "ETag": "\"f57400e0b33d5ea329aaecd56e3f48fa5ddb06e9b1e4325fd8726d81fe2c6eab\""
+      },
+      "sanitizedProjection": {
+        "effectiveRevisionId": "d5feab30-aa95-4201-acf6-394d5fa63a59",
+        "effectiveHash": "f57400e0b33d5ea329aaecd56e3f48fa5ddb06e9b1e4325fd8726d81fe2c6eab",
+        "effective": {
+          "verificationStatus": "PENDING",
+          "payload": "<redacted>"
+        },
+        "revisions": [
+          {
+            "revisionId": "d5feab30-aa95-4201-acf6-394d5fa63a59",
+            "kind": "EDUCATION",
+            "targetId": 2,
+            "operation": "BASELINE",
+            "priorRevisionId": null,
+            "baseRevisionId": null,
+            "state": "BASELINE",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:13:59.269395Z",
+            "reviewedAt": null
+          },
+          {
+            "revisionId": "df1973de-cee0-4751-9419-9b39cf100fd9",
+            "kind": "EDUCATION",
+            "targetId": 2,
+            "operation": "CORRECT",
+            "priorRevisionId": null,
+            "baseRevisionId": "d5feab30-aa95-4201-acf6-394d5fa63a59",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:13:59.271448Z",
+            "reviewedAt": "2026-12-16T10:14:01.632537Z"
+          },
+          {
+            "revisionId": "b0480cde-23ae-4374-ad9d-2c6e1311d4aa",
+            "kind": "EDUCATION",
+            "targetId": 2,
+            "operation": "RENEW",
+            "priorRevisionId": null,
+            "baseRevisionId": "d5feab30-aa95-4201-acf6-394d5fa63a59",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:15:46.046073Z",
+            "reviewedAt": "2026-12-16T10:15:47.011503Z"
+          },
+          {
+            "revisionId": "4ffe9e13-b802-4ec6-b6f3-94cde91b85b2",
+            "kind": "EDUCATION",
+            "targetId": 2,
+            "operation": "DELETE",
+            "priorRevisionId": null,
+            "baseRevisionId": "d5feab30-aa95-4201-acf6-394d5fa63a59",
+            "state": "REJECTED",
+            "retainedState": null,
+            "submittedAt": "2026-12-16T10:15:57.516090Z",
+            "reviewedAt": "2026-12-16T10:15:58.331223Z"
+          }
+        ]
+      }
+    }
+  },
+  "limitations": [
+    "No live approval/promotion, active-booking concurrency, expiry/GC or account-erasure tests.",
+    "Flyway remains disabled with no history; schema manually reconciled.",
+    "Aggregate health remains DOWN; readiness UP at earlier check."
+  ],
+  "syntheticAccountCleanup": [
+    {
+      "userId": 45,
+      "httpStatus": 200,
+      "status": "SUSPENDED"
+    },
+    {
+      "userId": 46,
+      "httpStatus": 200,
+      "status": "SUSPENDED"
+    },
+    {
+      "userId": 47,
+      "httpStatus": 200,
+      "status": "SUSPENDED"
+    }
+  ],
+  "suspendedProviderReadStatus": 401,
+  "adminCurrentSessionLogoutStatus": 204
+}

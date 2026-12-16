@@ -18,6 +18,10 @@ import java.util.*;
 
 @Service @RequiredArgsConstructor
 public class PhonePasswordRecoveryService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.DeviceSessionLifecycle deviceLifecycle;
     public static final String PURPOSE="PHONE_PASSWORD_RECOVERY_OTP";
     private final UserRepository users;
     private final UserRoleRepository roles;
@@ -85,9 +89,11 @@ public class PhonePasswordRecoveryService {
         if(!eligible(user)) throw invalid();
         var now=LocalDateTime.now(); user.setPasswordHash(passwords.encode(request.newPassword())); user.setPasswordChangedAt(now); users.save(user);
         var all=sessions.findAllByUserIdAndRevokedAtIsNull(user.getUserId()); all.forEach(s -> s.setRevokedAt(now)); sessions.saveAll(all);
+        if(deviceLifecycle!=null)deviceLifecycle.all(user.getUserId());
         tokens.invalidate(PURPOSE,user.getPhoneNumber(),now);
         tokens.invalidate(PhoneCredentialAuthorizations.RESET,user.getPhoneNumber(),now);
         tokens.invalidate(PhoneCredentialAuthorizations.SETUP,user.getPhoneNumber(),now);
+        if(notices!=null)notices.account(user.getUserId(),"SECURITY_UPDATED","USER",user.getUserId(),"password-reset:"+user.getUserId()+":"+now,java.util.Map.of());
         return new ResetResult(now.atZone(ZoneId.systemDefault()).toInstant(),all.size());
     }
     private boolean eligible(User user) {

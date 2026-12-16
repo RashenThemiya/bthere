@@ -24,6 +24,8 @@ import java.nio.charset.StandardCharsets;
 /** Pending evidence never mutates the legacy effective rows. Promotion and its pointer commit together. */
 @Service @RequiredArgsConstructor
 public class ProviderEvidenceRevisionService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
     private final EntityManager em;
     private final ObjectMapper mapper;
     private final Validator validator;
@@ -126,7 +128,9 @@ public class ProviderEvidenceRevisionService {
             approvals.refreshProviderApprovals(provider.getServiceProviderId());
         }
         revision.setState(decision.status()); revision.setReviewedBy(reviewer); revision.setReviewedAt(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS)); revision.setReviewNote(trim(decision.note()));
-        return view(revisions.saveAndFlush(revision));
+        revisions.saveAndFlush(revision);
+        if(notices!=null)notices.provider(revision.getUserId(),"EVIDENCE_REVIEW_UPDATED",revision.getKind(),revision.getTargetId(),"review:"+id,Map.of("revisionId",id,"status",decision.status()));
+        return view(revision);
     }
 
     private ServiceProvider owner(Long userId,boolean lock) {

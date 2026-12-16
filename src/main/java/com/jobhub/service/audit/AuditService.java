@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 public class AuditService {
     private final AuditLogRepository repository;
     private final ObjectMapper objectMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
 
     public void record(Long actorId, String action, String entityType,
                        Long entityId, Object oldValue, Object newValue) {
@@ -23,6 +25,7 @@ public class AuditService {
         log.setOldValue(json(oldValue));
         log.setNewValue(json(newValue));
         repository.save(log);
+        if(notices!=null)notices.audit(action,entityType,entityId,log.getAuditId());
     }
 
     private String json(Object value) {

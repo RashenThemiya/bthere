@@ -22,6 +22,13 @@ public class NotificationSockets {
     public static final String AUDIENCE = "notifications.audience";
     public static final String USER_ID = "notifications.userId";
     public static final String EXPIRES_AT = "notifications.expiresAt";
+    public static final String SESSION_ID = "notifications.sessionId";
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.repository.auth.UserRepository users;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.repository.auth.UserSessionRepository sessions;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.repository.access.UserRoleRepository roles;
     /** App-defined close code: the access token expired; reconnect with a fresh token. */
     public static final CloseStatus TOKEN_EXPIRED = new CloseStatus(4401, "Token expired");
     static final int MAX_SOCKETS_PER_INBOX = 5;
@@ -118,11 +125,29 @@ public class NotificationSockets {
             remove(session);
             return;
         }
+        if(!authorized(session)) {close(session,TOKEN_EXPIRED.withReason("Authentication ended"));return;}
         try {
             session.sendMessage(message);
         } catch (Exception e) {
             close(session, CloseStatus.SESSION_NOT_RELIABLE);
         }
+    }
+    private boolean authorized(WebSocketSession session) {
+        var attributes=session.getAttributes();
+        if(attributes.get(EXPIRES_AT) instanceof Instant expiry && !Instant.now().isBefore(expiry))return false;
+        try {
+            if(attributes.get(USER_ID) instanceof Long user) {
+                if(users!=null && users.findById(user).filter(u -> "ACTIVE".equals(u.getStatus())).isEmpty())return false;
+                if(roles!=null) {
+                    String role="PROVIDER".equals(attributes.get(AUDIENCE))?"SERVICE_PROVIDER":"CUSTOMER";
+                    if(!roles.findActiveRoleNamesByUserId(user).contains(role))return false;
+                }
+                if(sessions!=null && attributes.get(SESSION_ID) instanceof Long id)
+                    return sessions.findById(id).filter(s -> user.equals(s.getUserId())&&s.getRevokedAt()==null
+                            && s.getExpiresAt()!=null&&s.getExpiresAt().isAfter(java.time.LocalDateTime.now())).isPresent();
+            }
+            return true;
+        } catch(RuntimeException unavailable) {return false;}
     }
 
     /** Keeps connections alive through proxies and closes sockets whose access token has expired. */

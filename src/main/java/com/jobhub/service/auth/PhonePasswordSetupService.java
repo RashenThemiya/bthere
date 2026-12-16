@@ -19,6 +19,8 @@ import java.time.ZoneId;
 
 @Service @RequiredArgsConstructor
 public class PhonePasswordSetupService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
     private final UserRepository users;
     private final UserSessionRepository sessions;
     private final PasswordEncoder passwords;
@@ -69,6 +71,7 @@ public class PhonePasswordSetupService {
                         && s.getExpiresAt() != null && s.getExpiresAt().isAfter(now)).toList();
         others.forEach(s -> s.setRevokedAt(now));
         sessions.saveAll(others);
+        if(notices!=null)notices.account(user.getUserId(),"SECURITY_UPDATED","USER",user.getUserId(),"password-setup:"+user.getUserId()+":"+now,java.util.Map.of());
         return new PasswordChanged(now.atZone(ZoneId.systemDefault()).toInstant(), others.size());
     }
 

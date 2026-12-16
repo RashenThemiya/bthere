@@ -61,6 +61,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class JobhubApplicationTests {
+    // Database-backed notification behavior is exercised by its transaction integration suites.
+    @MockitoBean private com.jobhub.service.engagement.BusinessNotices businessNotices;
+    @MockitoBean private com.jobhub.service.engagement.GeneralNoticeWriter generalNoticeWriter;
+    @MockitoBean private com.jobhub.service.engagement.GeneralNotificationDelivery generalNotificationDelivery;
+    @MockitoBean private com.jobhub.service.engagement.DeviceRegistrationService deviceRegistrationService;
+    @MockitoBean private com.jobhub.service.engagement.NotificationRetention notificationRetention;
+    @MockitoBean private com.jobhub.repository.auth.UserCommunicationPreferenceRepository communicationPreferences;
     @MockitoBean private com.jobhub.service.provider.ProviderEvidenceRevisionService evidenceRevisionService;
     @MockitoBean private com.jobhub.service.provider.ProviderEvidenceUploadService evidenceUploadService;
     @MockitoBean private com.jobhub.service.provider.ProviderEvidenceRetentionService evidenceRetentionService;

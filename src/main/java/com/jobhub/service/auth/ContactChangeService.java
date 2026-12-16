@@ -38,6 +38,8 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 public class ContactChangeService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
     static final String EMAIL_CHANGE = "EMAIL_CHANGE";
     static final String PHONE_CHANGE = "PHONE_CHANGE";
     static final String INVALID_CODE = "Verification code is invalid or expired";
@@ -102,6 +104,7 @@ public class ContactChangeService {
         users.saveAndFlush(user);
         authProviders.findAllByUserId(userId).stream().filter(p -> "LOCAL".equals(p.getProvider()))
                 .forEach(p -> { p.setProviderEmail(address); authProviders.save(p); });
+        if(notices!=null)notices.account(userId,"SECURITY_UPDATED","USER",userId,"email-change:"+java.util.UUID.randomUUID(),java.util.Map.of());
         return contacts(user);
     }
 
@@ -119,6 +122,7 @@ public class ContactChangeService {
         // Phone-OTP sign-in looks the account up by phone number; keep the PHONE link pointing at the new number.
         authProviders.findAllByUserId(userId).stream().filter(p -> "PHONE".equals(p.getProvider()))
                 .forEach(p -> { p.setProviderUserId(phone); authProviders.save(p); });
+        if(notices!=null)notices.account(userId,"SECURITY_UPDATED","USER",userId,"phone-change:"+java.util.UUID.randomUUID(),java.util.Map.of());
         return contacts(user);
     }
 

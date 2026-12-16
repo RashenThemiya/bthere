@@ -26,6 +26,10 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class AccountSecurityService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.DeviceSessionLifecycle deviceLifecycle;
     private final UserRepository users;
     private final UserAuthProviderRepository authProviders;
     private final UserSessionRepository sessions;
@@ -75,6 +79,7 @@ public class AccountSecurityService {
             revoked = revoke(active(u.getUserId()).stream()
                     .filter(s -> !s.getSessionId().equals(principal.sessionId())).toList(), now);
         }
+        if(notices!=null)notices.account(u.getUserId(),"SECURITY_UPDATED","USER",u.getUserId(),"password:"+u.getUserId()+":"+now,java.util.Map.of());
         return new PasswordChanged(instant(now), revoked);
     }
 
@@ -123,6 +128,7 @@ public class AccountSecurityService {
     }
 
     private int revoke(List<UserSession> list, LocalDateTime now) {
+        if(deviceLifecycle!=null)list.forEach(deviceLifecycle::revoke);
         list.forEach(s -> s.setRevokedAt(now));
         sessions.saveAll(list);
         return list.size();

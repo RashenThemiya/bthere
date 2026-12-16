@@ -1,0 +1,960 @@
+{
+  "status": "Synthetic source-derived examples; not deployed sends. Optional notificationId/jobId omitted. Offer expiry only shown for incoming offer; actual events carry their stored expiry.",
+  "examples": {
+    "BOOKING_OFFER": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "BOOKING_OFFER",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "offerId": "300",
+          "expiresAt": "2026-12-16T12:00:30Z",
+          "title": "New booking request",
+          "body": "Open the app to accept before the offer expires."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "30s",
+          "collapse_key": "booking-200"
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422430",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "alert": {
+                "title": "New booking request",
+                "body": "Open the app to accept before the offer expires."
+              },
+              "sound": "booking_ring.caf",
+              "interruption-level": "time-sensitive",
+              "thread-id": "booking-200"
+            }
+          }
+        }
+      }
+    },
+    "PROVIDER_ACCEPTED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "PROVIDER_ACCEPTED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Provider found",
+          "body": "Confirm and pay to secure your booking."
+        },
+        "notification": {
+          "title": "Provider found",
+          "body": "Confirm and pay to secure your booking."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "BOOKING_CONFIRMED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "BOOKING_CONFIRMED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Booking confirmed",
+          "body": "Your booking is confirmed. Open the app for the details."
+        },
+        "notification": {
+          "title": "Booking confirmed",
+          "body": "Your booking is confirmed. Open the app for the details."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "PROVIDER_EN_ROUTE": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "PROVIDER_EN_ROUTE",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Provider on the way",
+          "body": "Track your provider live in the app."
+        },
+        "notification": {
+          "title": "Provider on the way",
+          "body": "Track your provider live in the app."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "PROVIDER_ARRIVED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "PROVIDER_ARRIVED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Provider has arrived",
+          "body": "Share your start code to begin the service."
+        },
+        "notification": {
+          "title": "Provider has arrived",
+          "body": "Share your start code to begin the service."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "BOOKING_STARTED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "BOOKING_STARTED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Service started",
+          "body": "Your booking is now in progress."
+        },
+        "notification": {
+          "title": "Service started",
+          "body": "Your booking is now in progress."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "COMPLETION_REQUESTED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "COMPLETION_REQUESTED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Confirm completion",
+          "body": "Your provider marked the service as complete. Please confirm."
+        },
+        "notification": {
+          "title": "Confirm completion",
+          "body": "Your provider marked the service as complete. Please confirm."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "BOOKING_COMPLETED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "BOOKING_COMPLETED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Booking completed",
+          "body": "Thank you. You can rate your provider in the app."
+        },
+        "notification": {
+          "title": "Booking completed",
+          "body": "Thank you. You can rate your provider in the app."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "PAYMENT_FAILED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "PAYMENT_FAILED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Payment failed",
+          "body": "Retry the payment or choose another method before the time runs out."
+        },
+        "notification": {
+          "title": "Payment failed",
+          "body": "Retry the payment or choose another method before the time runs out."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "PAYMENT_DEADLINE_EXTENDED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "PAYMENT_DEADLINE_EXTENDED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "More time to pay",
+          "body": "Your payment window was extended. Open the app to pay."
+        },
+        "notification": {
+          "title": "More time to pay",
+          "body": "Your payment window was extended. Open the app to pay."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "BOOKING_CANCELLED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "BOOKING_CANCELLED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Booking cancelled",
+          "body": "Your booking was cancelled. Open the app to see the details and any refund to your wallet."
+        },
+        "notification": {
+          "title": "Booking cancelled",
+          "body": "Your booking was cancelled. Open the app to see the details and any refund to your wallet."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "BOOKING_AUTO_CANCELLED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "BOOKING_AUTO_CANCELLED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Booking cancelled",
+          "body": "Your provider did not start the service in time. The full amount was refunded to your wallet."
+        },
+        "notification": {
+          "title": "Booking cancelled",
+          "body": "Your provider did not start the service in time. The full amount was refunded to your wallet."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "PROVIDER_BOOKING_AUTO_CANCELLED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "PROVIDER_BOOKING_AUTO_CANCELLED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Booking cancelled automatically",
+          "body": "You did not start this booking in time, so it was cancelled and the customer was refunded."
+        },
+        "notification": {
+          "title": "Booking cancelled automatically",
+          "body": "You did not start this booking in time, so it was cancelled and the customer was refunded."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "BOOKING_UNMATCHED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "BOOKING_UNMATCHED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "No provider available",
+          "body": "We could not find a provider for your request. Try again or choose another time."
+        },
+        "notification": {
+          "title": "No provider available",
+          "body": "We could not find a provider for your request. Try again or choose another time."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "BOOKING_EXPIRED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "BOOKING_EXPIRED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Booking expired",
+          "body": "Your booking request expired. Open the app to book again."
+        },
+        "notification": {
+          "title": "Booking expired",
+          "body": "Your booking request expired. Open the app to book again."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "NO_SHOW_REPORTED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "NO_SHOW_REPORTED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Provider could not reach you",
+          "body": "Your provider reported that the booking could not start. Open the app to respond."
+        },
+        "notification": {
+          "title": "Provider could not reach you",
+          "body": "Your provider reported that the booking could not start. Open the app to respond."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "NO_SHOW_CLAIM_APPROVED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "NO_SHOW_CLAIM_APPROVED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Complaint approved",
+          "body": "Your no-show complaint was approved. Your share was added to your wallet."
+        },
+        "notification": {
+          "title": "Complaint approved",
+          "body": "Your no-show complaint was approved. Your share was added to your wallet."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "NO_SHOW_CLAIM_REJECTED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "NO_SHOW_CLAIM_REJECTED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Complaint rejected",
+          "body": "Your no-show complaint was rejected. Open the app for the details."
+        },
+        "notification": {
+          "title": "Complaint rejected",
+          "body": "Your no-show complaint was rejected. Open the app for the details."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "CHAT_MESSAGE_FROM_PROVIDER": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "CHAT_MESSAGE_FROM_PROVIDER",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "New message from your provider",
+          "body": "Open the app to read it."
+        },
+        "notification": {
+          "title": "New message from your provider",
+          "body": "Open the app to read it."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "chat-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "chat-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "CHAT_MESSAGE_FROM_CUSTOMER": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "CHAT_MESSAGE_FROM_CUSTOMER",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "New message from your customer",
+          "body": "Open the app to read it."
+        },
+        "notification": {
+          "title": "New message from your customer",
+          "body": "Open the app to read it."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "chat-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "chat-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "BOOKING_CANCELLED_BY_CUSTOMER": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "BOOKING_CANCELLED_BY_CUSTOMER",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "title": "Booking cancelled by customer",
+          "body": "The customer cancelled this booking. Your slot is free again."
+        },
+        "notification": {
+          "title": "Booking cancelled by customer",
+          "body": "The customer cancelled this booking. Your slot is free again."
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200",
+          "notification": {
+            "channel_id": "booking_updates",
+            "sound": "default",
+            "tag": "booking-200"
+          }
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "alert",
+            "apns-priority": "10"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1,
+              "sound": "default"
+            }
+          }
+        }
+      }
+    },
+    "OFFER_CANCELLED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "OFFER_CANCELLED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "offerId": "300"
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200"
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "background",
+            "apns-priority": "5"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1
+            }
+          }
+        }
+      }
+    },
+    "OFFER_ACCEPTED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "OFFER_ACCEPTED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "offerId": "300"
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200"
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "background",
+            "apns-priority": "5"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1
+            }
+          }
+        }
+      }
+    },
+    "OFFER_DECLINED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "OFFER_DECLINED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "offerId": "300"
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200"
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "background",
+            "apns-priority": "5"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1
+            }
+          }
+        }
+      }
+    },
+    "OFFER_EXPIRED": {
+      "message": {
+        "token": "<authorized-test-device-token>",
+        "data": {
+          "eventId": "100",
+          "requestId": "200",
+          "type": "OFFER_EXPIRED",
+          "serverTime": "2026-12-16T12:00:00Z",
+          "offerId": "300"
+        },
+        "android": {
+          "priority": "HIGH",
+          "ttl": "300s",
+          "collapse_key": "booking-200"
+        },
+        "apns": {
+          "headers": {
+            "apns-expiration": "1797422700",
+            "apns-push-type": "background",
+            "apns-priority": "5"
+          },
+          "payload": {
+            "aps": {
+              "content-available": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

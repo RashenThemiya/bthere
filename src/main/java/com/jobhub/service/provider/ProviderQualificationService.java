@@ -17,6 +17,8 @@ import org.springframework.data.domain.Pageable;
 @Service
 @RequiredArgsConstructor
 public class ProviderQualificationService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
 
     private static final Set<String> REVIEW_STATUSES = Set.of("PENDING", "APPROVED", "REJECTED");
 
@@ -179,9 +181,11 @@ public class ProviderQualificationService {
     public ProviderSkillResponse reviewSkill(Long id, Long reviewerId, DocumentReviewRequest request) {
         ProviderServiceSkill item = providerSkillRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Provider skill was not found"));
+        String previous=item.getVerificationStatus();
         applyReview(item, reviewerId, request);
         item = providerSkillRepository.save(item);
         refreshByAssignment(item.getAssignmentId());
+        if(notices!=null && !Objects.equals(previous,request.status()))notices.assignment(item.getAssignmentId(),"SKILL_REVIEW_UPDATED","SKILL",id,"SKILL:"+id+":"+java.time.Instant.now(),Map.of("status",request.status(),"assignmentId",item.getAssignmentId().toString()));
         return skillResponse(item, skillRepository.findById(item.getSkillId()).orElse(null));
     }
 
@@ -192,9 +196,11 @@ public class ProviderQualificationService {
         ProviderProfessionalCertificate item = certificateRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Certificate was not found"));
         evidenceGuard.requireEditable("CERTIFICATE",id,assignmentRepository.findById(item.getAssignmentId()).orElseThrow(() -> new ResourceNotFoundException("Provider assignment not found")).getServiceProviderId());
+        String previous=item.getVerificationStatus();
         applyReview(item, reviewerId, request);
         item = certificateRepository.save(item);
         refreshByAssignment(item.getAssignmentId());
+        if(notices!=null && !Objects.equals(previous,request.status()))notices.assignment(item.getAssignmentId(),"CERTIFICATE_REVIEW_UPDATED","CERTIFICATE",id,"CERTIFICATE:"+id+":"+java.time.Instant.now(),Map.of("status",request.status(),"assignmentId",item.getAssignmentId().toString()));
         return certificateResponse(item);
     }
 
@@ -205,9 +211,11 @@ public class ProviderQualificationService {
         ProviderEducationQualification item = educationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Education qualification was not found"));
         evidenceGuard.requireEditable("EDUCATION",id,assignmentRepository.findById(item.getAssignmentId()).orElseThrow(() -> new ResourceNotFoundException("Provider assignment not found")).getServiceProviderId());
+        String previous=item.getVerificationStatus();
         applyReview(item, reviewerId, request);
         item = educationRepository.save(item);
         refreshByAssignment(item.getAssignmentId());
+        if(notices!=null && !Objects.equals(previous,request.status()))notices.assignment(item.getAssignmentId(),"EDUCATION_REVIEW_UPDATED","EDUCATION",id,"EDUCATION:"+id+":"+java.time.Instant.now(),Map.of("status",request.status(),"assignmentId",item.getAssignmentId().toString()));
         return educationResponse(item);
     }
 

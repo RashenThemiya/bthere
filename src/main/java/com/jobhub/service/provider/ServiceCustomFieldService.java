@@ -20,6 +20,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class ServiceCustomFieldService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
 
     public static final String PROVIDER_REQUIREMENT = "PROVIDER_REQUIREMENT";
     public static final String BOOKING_FIELD = "BOOKING_FIELD";
@@ -387,6 +389,7 @@ public class ServiceCustomFieldService {
         if (!field.isRequiresApproval()) {
             throw new IllegalArgumentException("This field does not require admin approval");
         }
+        String previousReview=item.getVerificationStatus();
         item.setVerificationStatus(request.status().trim().toUpperCase(Locale.ROOT));
         item.setReviewedBy(reviewerId);
         item.setReviewedAt(LocalDateTime.now());
@@ -395,6 +398,7 @@ public class ServiceCustomFieldService {
         ServiceProviderTypeAssignment assignment = assignmentRepository.findById(item.getAssignmentId())
                 .orElseThrow(() -> new ResourceNotFoundException("Provider service not found"));
         approvalService.refreshProviderApprovals(assignment.getServiceProviderId());
+        if(notices!=null && !Objects.equals(previousReview,item.getVerificationStatus()))notices.providerId(assignment.getServiceProviderId(),"EVIDENCE_REVIEW_UPDATED","ANSWER",submissionId,"answer:"+submissionId+":"+item.getReviewedAt(),Map.of("status",item.getVerificationStatus(),"assignmentId",assignment.getAssignmentId().toString()));
         return submissionResponse(item);
     }
 

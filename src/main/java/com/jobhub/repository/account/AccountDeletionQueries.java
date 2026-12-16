@@ -86,6 +86,12 @@ public class AccountDeletionQueries {
     public void deleteDevices(Long userId) {
         em.createQuery("delete from UserDevice d where d.userId = :userId").setParameter("userId", userId).executeUpdate();
     }
+    public void deleteNotifications(Long userId) {
+        // The SQL outbox FK cascades only presentation/delivery rows, never business records.
+        em.createQuery("delete from Notification n where n.userId=:user").setParameter("user",userId).executeUpdate();
+        em.createQuery("delete from NotificationDeduplication n where n.userId=:user").setParameter("user",userId).executeUpdate();
+        em.createQuery("delete from UserCommunicationPreference p where p.userId=:user").setParameter("user",userId).executeUpdate();
+    }
 
     public void deleteVerificationTokens(Long userId) {
         em.createQuery("delete from VerificationToken t where t.userId = :userId").setParameter("userId", userId).executeUpdate();

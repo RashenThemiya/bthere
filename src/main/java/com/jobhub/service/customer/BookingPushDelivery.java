@@ -12,6 +12,10 @@ public class BookingPushDelivery {
     private final BookingOfferRepository offers;
     private final UserDeviceRepository devices;
     private final BookingPushGateway push;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private BookingRequestRepository requests;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.repository.access.UserRoleRepository roles;
     @Transactional
     public void deliver(Long id) {
         var e=events.lockById(id).orElseThrow();
@@ -28,7 +32,10 @@ public class BookingPushDelivery {
         Set<String> delivered=new LinkedHashSet<>();
         if(e.getDeliveredDeviceIds()!=null && !e.getDeliveredDeviceIds().isBlank())
             delivered.addAll(Arrays.asList(e.getDeliveredDeviceIds().split(",")));
-        var targets=devices.findAllByUserIdAndStatusOrderByDeviceIdDesc(e.getUserId(),"ACTIVE");
+        String audience=requests==null?null:requests.findById(e.getRequestId())
+                .map(r -> e.getUserId().equals(r.getUserId())?"CUSTOMER":"PROVIDER").orElse(null);
+        var targets=devices.findAllByUserIdAndStatusOrderByDeviceIdDesc(e.getUserId(),"ACTIVE").stream()
+                .filter(d -> d.getAppAudience()!=null?audience!=null&&audience.equals(d.getAppAudience()):legacyAudience(e.getUserId(),audience)).toList();
         if(targets.isEmpty())failed=true;
         for(var device:targets.stream().limit(10).toList()) {
             String deviceId=Objects.toString(device.getDeviceId(), "");
@@ -42,5 +49,11 @@ public class BookingPushDelivery {
         if(!failed)e.setDeliveryStatus("DELIVERED");
         else if(e.getDeliveryAttempts()>=8)e.setDeliveryStatus("FAILED");
         else e.setNextDeliveryAt(Instant.now().plusSeconds(Math.min(60,1L<<e.getDeliveryAttempts())));
+    }
+    private boolean legacyAudience(Long user,String audience) {
+        if(roles==null)return true; // Compatibility for standalone tests; production injects the role repository.
+        var active=roles.findActiveRoleNamesByUserId(user);
+        boolean provider=active.contains("SERVICE_PROVIDER"),customer=active.contains("CUSTOMER");
+        return provider!=customer && Objects.equals(provider?"PROVIDER":"CUSTOMER",audience);
     }
 }

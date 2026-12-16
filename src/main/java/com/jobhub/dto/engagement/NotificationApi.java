@@ -10,7 +10,13 @@ public final class NotificationApi {
      * requestId / jobId. jobId is null until the booking request has a job.
      */
     public record NotificationView(Long notificationId, String type, String title, String message,
-                                   Long requestId, Long jobId, boolean read, Instant readAt, Instant createdAt) {}
+                                   Long requestId, Long jobId, boolean read, Instant readAt, Instant createdAt,
+                                   Long eventId, Long offerId, String referenceType, Long referenceId,
+                                   String category, java.util.Map<String,String> data) {
+        public NotificationView(Long id,String type,String title,String message,Long requestId,Long jobId,boolean read,Instant readAt,Instant createdAt) {
+            this(id,type,title,message,requestId,jobId,read,readAt,createdAt,null,null,null,null,"BOOKING",java.util.Map.of());
+        }
+    }
 
     public record UnreadCount(long unreadCount) {}
 

@@ -33,6 +33,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class SupportTicketService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
     public static final List<String> STATUSES = List.of("OPEN", "IN_PROGRESS", "AWAITING_USER", "RESOLVED", "CLOSED");
     static final int MAX_PER_HOUR = 5;
     static final int DEFAULT_LIMIT = 20, MAX_LIMIT = 50;
@@ -172,14 +174,17 @@ public class SupportTicketService {
         t.setLastMessageBy("SUPPORT");
         t.setUnreadReplies(t.getUnreadReplies() + 1);
         tickets.save(t);
+        if(notices!=null)notices.support(t.getUserId(),t.getAudience(),ticketId,"reply:"+ticketId+":"+t.getLastMessageAt(),t.getStatus());
         return admin(t, messages.findAllByTicketIdOrderByMessageIdAsc(ticketId));
     }
 
     @Transactional
     public AdminTicket adminStatus(Long ticketId, String status) {
         SupportTicket t = tickets.lockById(ticketId).orElseThrow(SupportTicketService::notFound);
+        String before=t.getStatus();
         setStatus(t, status);
         tickets.save(t);
+        if(notices!=null && !java.util.Objects.equals(before,status))notices.support(t.getUserId(),t.getAudience(),ticketId,"status:"+ticketId+":"+java.time.Instant.now(),status);
         return admin(t, messages.findAllByTicketIdOrderByMessageIdAsc(ticketId));
     }
 

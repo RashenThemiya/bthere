@@ -20,13 +20,18 @@ public class CustomerNotificationController {
     @GetMapping
     public Page<NotificationView> list(@AuthenticationPrincipal AuthenticatedUser user,
                                        @RequestParam(defaultValue = "false") boolean unreadOnly,
-                                       @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return service.list(user.id(), CUSTOMER, unreadOnly, page, size);
+                                       @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+                                       @RequestParam(required=false) String category,@RequestParam(required=false) String type) {
+        return service.list(user.id(), CUSTOMER, unreadOnly, page, size,category,type);
     }
 
     @GetMapping("/unread-count")
     public UnreadCount unreadCount(@AuthenticationPrincipal AuthenticatedUser user) {
         return service.unreadCount(user.id(), CUSTOMER);
+    }
+    @GetMapping("/{notificationId}")
+    public NotificationView detail(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long notificationId) {
+        return service.detail(user.id(),CUSTOMER,notificationId);
     }
 
     @PostMapping("/{notificationId}/read")

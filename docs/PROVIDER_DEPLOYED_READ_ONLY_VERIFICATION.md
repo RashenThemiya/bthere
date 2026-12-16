@@ -1,6 +1,49 @@
 # Provider frontend deployed compatibility verification
 
+## Authenticated live verification now completed — 2026-12-16
+
+After explicit authorization to create test accounts, the actual host passed Provider session create, real private uploads, atomic final submission with independent schedules, retry and recovery checks. All four evidence history kinds, revision reads, correction/rejection, selected renewal/replacement/resubmission/deletion-request paths and foreign-account denials were exercised. See the [consolidated live verification](PROVIDER_LIVE_REGISTRATION_VERIFICATION.md) and [sanitized captured response projections](PROVIDER_LIVE_REGISTRATION_TEST_RESULTS.json). Earlier missing-test-account/read-only limitations below describe prior checks. All synthetic accounts were suspended after testing. Flyway history and aggregate-health limitations remain.
+
+## Repair update — 2026-12-16
+
+The user subsequently authorized live repair. Missing registration/evidence tracking tables and indexes have now been created after a verified database dump, using definitions extracted from the running JAR. See [schema repair, backup and verification](PROVIDER_REGISTRATION_SCHEMA_REPAIR.md). This later operation supersedes the earlier read-only scope for that repair only. Real MySQL transactional smoke checks passed and left no diagnostic rows. Authenticated Provider HTTP success is still unverified; aggregate health remains 503 while readiness is 200. Flyway remains disabled with no migration history; this was audited manual schema reconciliation, not a claim that Flyway migrated this host through V018.
+
+## Original-host incident investigation — confirmed 2026-12-16
+
+After the user switched AWS accounts, read-only EC2 and SSH access to the actual `jobhub.pentarixlabs.com` host succeeded. Earlier access-blocked conclusions describe the former account and no longer apply. No migration, deployment, account-role change or application-data mutation was performed during this inspection.
+
+**Confirmed deployment/schema mismatch:** the running application queries registration/evidence tables that do not exist. Docker logs report `Table 'jobhub.provider_registration_submission' doesn't exist` and `Table 'jobhub.provider_evidence_upload' doesn't exist`.
+
+- Actual request stack at `2026-12-16T08:16:31.098Z`: `RegistrationSubmissionController.begin` → `RegistrationSubmissionService.begin` → `RegistrationSubmissionStore.existing`.
+- Recovery request stack at `2026-12-16T08:26:12.854Z`: controller `byKey` → service `byKey` → store `idForKey`.
+- Scheduled registration cleanup also fails querying `provider_registration_submission`; evidence cleanup fails querying `provider_evidence_upload`. In the bounded log sample (1,537 lines, up to 16 hours), missing-table messages occurred 15 and 13 times respectively. These are log occurrences, not unique failed request counts.
+- Running container `jobhub` started at `2026-12-15T21:13:35.082913313Z`; image ID `sha256:395470c90fdf5f4e2d2cdf7f5ede1c30349e8c5e7ff1d3cb144a92b3d8b42b1d`. OCI source-revision labels are absent; repository tag is `latest`, so exact deployed commit provenance is not established from those identifiers.
+- Read the actual running JAR's packaged configuration: `spring.flyway.enabled=${FLYWAY_ENABLED:false}` and `spring.jpa.hibernate.ddl-auto=${JPA_DDL_AUTO:update}`. No explicit Flyway/DDL override was present in the inspected container environment. The running JAR contains V015–V018 SQL resources. Including migration files in the image does not execute them when Flyway is disabled. Hibernate update does not create the JDBC-only registration tracking tables.
+- For the observed begin stack, `existing` executes before session insertion. That failing attempt therefore does not reach `store.create`; this is not a general claim about all earlier attempts. By-key recovery cannot work while its backing table is absent.
+
+**Required remediation, not yet performed:** inspect the actual database schema and Flyway history, reconcile historical/manual schema changes and select the correct baseline before enabling migration execution. Apply required pending migrations through V018 with an authorized migration principal, then use schema validation. Do not blindly run initializers or merely enable Flyway against an uninspected legacy schema. Verify owned session creation, same-key retry and recovery afterwards using an authorized Provider test identity. No successful post-fix result or live Provider reproduction is claimed in this report.
+
+## Separate AWS staging investigation — 2026-12-16
+
+This section concerns **https://staging-api.bthere.site**, not jobhub.pentarixlabs.com. AWS login was restored with user approval. No deployment, schema change or application-data mutation was performed in this investigation.
+
+- ECS running task: service `bthere-staging-app`, task definition revision 22, task `56bc1222ea754fce9bb30bfc61a6cf74`.
+- Running container image tag: `2e4e8ca809f768d99f7d1debd3087a052de1fd53`; reported image digest: `sha256:7c7125d1c559c4e0e5301fe1c77eda824b6f1f24a4dfa3baef2bf3f42cd58c00`.
+- Current task's `/ecs/bthere-staging` log stream records schema version 016, migration to 017 and 018, then `Successfully applied 2 migrations to schema ... now at version v018` at 2026-12-15T21:16:49.192Z. This establishes staging migration execution, not migration execution on the original target host.
+- Deployed task configuration has `FLYWAY_ENABLED=true`, `JPA_DDL_AUTO=validate` and public base URL `https://staging-api.bthere.site`. ECS Exec is disabled; it was not enabled for investigation.
+- Staging aggregate health and readiness both returned HTTP 200 with `status: UP`.
+- Read the current task's log stream through its end (49 events, pagination followed). No registration-submission exception or SQL error was present in those events. Separate two-day searches for `RegistrationSubmission` and `provider_registration_submission` returned no matching events. This does not prove the operation succeeds: no authorized test Provider request was reproduced.
+- Reran the isolated local `RegistrationSubmissionIntegrationTest` suite against its H2 fixture. This is local regression verification, not a staging HTTP or MySQL reproduction. See its Surefire XML for exact counts.
+
+The supplied admin credentials authenticate as SUPER_ADMIN on the original host, not as SERVICE_PROVIDER. No Provider role was added, no token forged and no other account impersonated. A Provider test identity and failing selection/payload are still needed for a live authenticated reproduction. No root cause or deployed fix is claimed. The original host's AWS EC2/log reads in eu-north-1 remain blocked by an organization service control policy.
+
 Target: https://jobhub.pentarixlabs.com. Checked on 2026-12-16 Asia/Colombo (response timestamps: 2026-12-15 20:33:58–20:34:20 GMT).
+
+## Recheck after commit — 2026-12-16
+
+Local commit `2e4e8ca809f768d99f7d1debd3087a052de1fd53` now includes the reviewed evidence controller, V017/V018 migrations and the submission DTO's `optionSchedules`. The working tree was clean before this report update. The uncommitted-source observation below describes the earlier check and is superseded by this commit confirmation. A local commit does not establish push, deployment or migration execution.
+
+Live GET recheck (2026-12-15 21:12:16–21:12:22 GMT): aggregate health still returned 503 `{"status":"DOWN","groups":["liveness","readiness"]}`; readiness returned 200 `{"status":"UP"}`. `/actuator/info` and registration `/by-key` returned 401 Unauthorized without authentication. None of these four responses contained an ETag. No authorized test Provider session or known owned deployed test records became available, so authenticated compatibility, running revision, Flyway through V018 and deployed independent-schedule support remain unverified. No remote mutations were performed.
 
 **Result: authenticated deployed compatibility remains unverified. Do not use this report as evidence to activate the production wizard or reviewed evidence UI.** No existing authorized test Provider bearer session, submission ID/recovery key, evidence target IDs or revision IDs was identified in the available configuration. The probes below were unauthenticated GETs, not successful authenticated verification. No test records were created, credentials used for sign-in, sessions refreshed, files uploaded, evidence changed, migrations run or deployments performed.
 

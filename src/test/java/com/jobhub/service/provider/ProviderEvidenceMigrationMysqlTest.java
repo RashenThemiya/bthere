@@ -22,10 +22,12 @@ class ProviderEvidenceMigrationMysqlTest {
                     sql.execute("CREATE TABLE `user`(user_id BIGINT PRIMARY KEY)");
                     sql.execute("INSERT INTO `user`(user_id) VALUES(1)");
                     sql.execute("CREATE TABLE verification_token(type VARCHAR(255),token_hash VARCHAR(255))");
+                    sql.execute("CREATE TABLE notification(notification_id BIGINT PRIMARY KEY,user_id BIGINT,audience VARCHAR(20),event_id BIGINT,created_at DATETIME(6))");
+                    sql.execute("CREATE TABLE user_device(device_id BIGINT PRIMARY KEY,device_token VARCHAR(255),status VARCHAR(20))");
                 }
                 var flyway=Flyway.configure().dataSource(base+schema,"root","").locations("filesystem:src/main/resources/db/migration")
                         .baselineOnMigrate(true).baselineVersion("14").load();
-                assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
+                assertThat(flyway.migrate().migrationsExecuted).isEqualTo(5);
                 assertThat(flyway.migrate().migrationsExecuted).isZero(); flyway.validate();
                 try(var connection=DriverManager.getConnection(base+schema,"root",""); var sql=connection.createStatement()) {
                     try(var rows=sql.executeQuery("SELECT provider_onboarding_required FROM `user` WHERE user_id=1")) { assertThat(rows.next()).isTrue(); assertThat(rows.getBoolean(1)).isFalse(); }

@@ -36,6 +36,11 @@ public class Notification extends CreatedEntity {
     private Long eventId;
     private Long requestId;
     private Long jobId;
+    private Long offerId;
+    @Column(length = 64, unique = true)
+    private String noticeKey;
+    @Column(columnDefinition = "TEXT")
+    private String contextJson;
     private boolean isRead;
     private LocalDateTime readAt;
 }

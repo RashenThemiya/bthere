@@ -1,0 +1,603 @@
+{
+  "verificationTimestamp": "2026-12-16T16:53:04.017134+00:00",
+  "environment": "https://jobhub.pentarixlabs.com",
+  "runtime": {
+    "image": "sha256:c8a668e26df0620a74ef9f8060e46945f9744534767e680a1cd57b6eae19e735",
+    "sourceManifest": "cff99c450b0989a5920cb243bc633c8290a00fcfc49629d83dc87ba6698e1552",
+    "schemaMode": "validate",
+    "pushEnabled": "false",
+    "broadcast": "local",
+    "firebaseConfigured": false,
+    "mysql": "8.4.13",
+    "flywayHistoryTables": "0",
+    "qaSuspendedCount": "3",
+    "qaActiveDevices": "0",
+    "deviceUniqueIndexes": "2",
+    "pushOutboxCascade": "1"
+  },
+  "publicHealth": {
+    "httpStatus": 200,
+    "status": "UP"
+  },
+  "publicReadiness": {
+    "httpStatus": 200,
+    "status": "UP"
+  },
+  "pushDeviceDeliveryVerified": false,
+  "scope": "Dedicated synthetic accounts only; push explicitly disabled; no real-device delivery claimed",
+  "completed": true,
+  "checks": [
+    {
+      "check": "admin login",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:51:52 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "activate dedicated test account 45",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:51:54 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "test account login 45",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:51:55 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "activate dedicated test account 46",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:51:57 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "test account login 46",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:51:59 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "activate dedicated test account 47",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:00 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "test account login 47",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:02 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "inbox list PROVIDER",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:04 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "initial unread PROVIDER",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:06 GMT",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "unreadCount": 5
+      }
+    },
+    {
+      "check": "inbox list CUSTOMER",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:07 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "initial unread CUSTOMER",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:08 GMT",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "unreadCount": 5
+      }
+    },
+    {
+      "check": "invalid category",
+      "status": 400,
+      "expected": 400,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:09 GMT",
+        "Content-Type": "application/problem+json"
+      },
+      "body": {
+        "type": "about:blank",
+        "title": "Bad Request",
+        "status": 400,
+        "detail": "Unknown notification category",
+        "instance": "/api/v1/providers/me/notifications",
+        "code": "INVALID_NOTIFICATION_CATEGORY"
+      }
+    },
+    {
+      "check": "Customer cannot read Provider inbox",
+      "status": 403,
+      "expected": 403,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:10 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "WebSocket initial count",
+      "passed": true,
+      "body": {
+        "type": "UNREAD_COUNT",
+        "unreadCount": 5
+      }
+    },
+    {
+      "check": "WebSocket PONG",
+      "passed": true,
+      "body": {
+        "type": "PONG"
+      }
+    },
+    {
+      "check": "non-admin cannot send test",
+      "status": 403,
+      "expected": 403,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:13 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "recipient allowlist enforced",
+      "status": 403,
+      "expected": 403,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:14 GMT",
+        "Content-Type": "application/problem+json"
+      },
+      "body": {
+        "type": "about:blank",
+        "title": "Forbidden",
+        "status": 403,
+        "detail": "Only deployment-allowlisted test accounts may receive tests",
+        "instance": "/api/v1/admin/notifications/test",
+        "code": "TEST_RECIPIENT_NOT_ALLOWED"
+      }
+    },
+    {
+      "check": "test enqueue",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:17 GMT",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "status": "QUEUED"
+      }
+    },
+    {
+      "check": "WebSocket committed notification",
+      "passed": true,
+      "body": {
+        "type": "NOTIFICATION",
+        "notification": {
+          "notificationId": 94,
+          "type": "QA_TEST",
+          "title": "Notification test",
+          "message": "This is an authorized test notification.",
+          "requestId": null,
+          "jobId": null,
+          "read": false,
+          "readAt": null,
+          "createdAt": "2026-12-16T16:52:17.012641Z",
+          "eventId": null,
+          "offerId": null,
+          "referenceType": "USER",
+          "referenceId": 45,
+          "category": "GENERAL",
+          "data": {}
+        },
+        "unreadCount": 6
+      }
+    },
+    {
+      "check": "notification detail",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:18 GMT",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "notificationId": 94,
+        "type": "QA_TEST",
+        "title": "Notification test",
+        "message": "This is an authorized test notification.",
+        "requestId": null,
+        "jobId": null,
+        "read": false,
+        "readAt": null,
+        "createdAt": "2026-12-16T16:52:17.012641Z",
+        "eventId": null,
+        "offerId": null,
+        "referenceType": "USER",
+        "referenceId": 45,
+        "category": "GENERAL",
+        "data": {}
+      }
+    },
+    {
+      "check": "foreign notification ownership",
+      "status": 404,
+      "expected": 404,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:19 GMT",
+        "Content-Type": "application/problem+json"
+      },
+      "body": {
+        "type": "about:blank",
+        "title": "Resource not found",
+        "status": 404,
+        "detail": "Notification not found",
+        "instance": "/api/v1/providers/me/notifications/94",
+        "code": "NOTIFICATION_NOT_FOUND"
+      }
+    },
+    {
+      "check": "same-key retry",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:23 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "category/type filter",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:28 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "retry creates one inbox row",
+      "passed": true
+    },
+    {
+      "check": "mark read",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:30 GMT",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "notificationId": 94,
+        "type": "QA_TEST",
+        "title": "Notification test",
+        "message": "This is an authorized test notification.",
+        "requestId": null,
+        "jobId": null,
+        "read": true,
+        "readAt": "2026-12-16T16:52:30.027429Z",
+        "createdAt": "2026-12-16T16:52:17.012641Z",
+        "eventId": null,
+        "offerId": null,
+        "referenceType": "USER",
+        "referenceId": 45,
+        "category": "GENERAL",
+        "data": {}
+      }
+    },
+    {
+      "check": "repeat mark read",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:31 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "read all",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:32 GMT",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "updated": 5,
+        "unreadCount": 0
+      }
+    },
+    {
+      "check": "dismiss notification",
+      "status": 204,
+      "expected": 204,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:34 GMT"
+      }
+    },
+    {
+      "check": "dismissed detail",
+      "status": 404,
+      "expected": 404,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:36 GMT",
+        "Content-Type": "application/problem+json"
+      }
+    },
+    {
+      "check": "retry after dismissal",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:38 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "dismissed notification not recreated",
+      "status": 404,
+      "expected": 404,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:40 GMT",
+        "Content-Type": "application/problem+json"
+      }
+    },
+    {
+      "check": "preferences GET",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:41 GMT",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "transactionalPush": true,
+        "marketingPush": false
+      }
+    },
+    {
+      "check": "preferences PUT",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:42 GMT",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "transactionalPush": false,
+        "marketingPush": false
+      }
+    },
+    {
+      "check": "preferences restore",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:43 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "device register",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:44 GMT",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "deviceId": 1
+      }
+    },
+    {
+      "check": "token rotation",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:45 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "owned heartbeat",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:46 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "foreign heartbeat rejected",
+      "status": 404,
+      "expected": 404,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:47 GMT",
+        "Content-Type": "application/problem+json"
+      }
+    },
+    {
+      "check": "wrong app rejected",
+      "status": 403,
+      "expected": 403,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:49 GMT",
+        "Content-Type": "application/problem+json"
+      }
+    },
+    {
+      "check": "installation account switch",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:49 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "late old-account logout",
+      "status": 204,
+      "expected": 204,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:50 GMT"
+      }
+    },
+    {
+      "check": "new owner survives old logout",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:51 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "unregister device",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:52 GMT"
+      }
+    },
+    {
+      "check": "inactive heartbeat rejected",
+      "status": 404,
+      "expected": 404,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:54 GMT",
+        "Content-Type": "application/problem+json"
+      }
+    },
+    {
+      "check": "Customer device register",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:55 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "Customer logout revokes registration",
+      "status": 204,
+      "expected": 204,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:56 GMT"
+      }
+    },
+    {
+      "check": "suspend dedicated account 45",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:52:58 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "suspend dedicated account 46",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:53:01 GMT",
+        "Content-Type": "application/json"
+      }
+    },
+    {
+      "check": "suspend dedicated account 47",
+      "status": 200,
+      "expected": 200,
+      "passed": true,
+      "headers": {
+        "Date": "Wed, 16 Dec 2026 16:53:03 GMT",
+        "Content-Type": "application/json"
+      }
+    }
+  ]
+}

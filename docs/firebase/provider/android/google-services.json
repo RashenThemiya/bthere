@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1035509798995",
+    "project_id": "bthere-40ee5",
+    "storage_bucket": "bthere-40ee5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1035509798995:android:ad75691e0595e378108ea6",
+        "android_client_info": {
+          "package_name": "com.bthere.provider"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD4xoPLDjGJZH5CH8LgRd6DJEw9O2OeLrg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -52,6 +52,9 @@ public class NotificationWebSocketConfig implements WebSocketConfigurer {
             String path = request.getURI().getPath();
             attributes.put(NotificationSockets.AUDIENCE,
                     path.endsWith(CUSTOMER_PATH) ? NotificationService.CUSTOMER : NotificationService.PROVIDER);
+            if(request.getPrincipal() instanceof org.springframework.security.core.Authentication auth
+                    && auth.getPrincipal() instanceof com.jobhub.security.AuthenticatedUser user && user.sessionId()!=null)
+                attributes.put(NotificationSockets.SESSION_ID,user.sessionId());
             if (request instanceof ServletServerHttpRequest servlet
                     && servlet.getServletRequest().getAttribute(JwtAuthenticationFilter.TOKEN_EXPIRES_AT_ATTRIBUTE) instanceof Instant expiry) {
                 attributes.put(NotificationSockets.EXPIRES_AT, expiry);

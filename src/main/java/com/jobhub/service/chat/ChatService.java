@@ -57,6 +57,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class ChatService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.NotificationService notifications;
     static final Set<String> OPEN_STATUSES = Set.of("CONFIRMED", "IN_PROGRESS",
             "AWAITING_COMPLETION_CONFIRMATION", "NO_SHOW_REVIEW");
     static final Set<String> ENDED_STATUSES = Set.of("COMPLETED", "CANCELLED");
@@ -583,8 +585,12 @@ public class ChatService {
 
     private void notifyOthers(Job job, Viewer sender, List<Member> members, Instant now) {
         var request = requests.findByJobId(job.getJobId()).orElse(null);
-        if (request == null) return;
         String type = CUSTOMER.equals(sender.role()) ? "CHAT_MESSAGE_FROM_CUSTOMER" : "CHAT_MESSAGE_FROM_PROVIDER";
+        if(request==null) {
+            if(notifications!=null)for(var member:members)if(member.userId()!=null&&!member.userId().equals(sender.userId()))
+                notifications.recordAccountNotice(member.userId(),member.role(),type,"New message","Open the app to read your message.","JOB",job.getJobId());
+            return;
+        }
         for (var member : members) {
             if (member.userId() == null || member.userId().equals(sender.userId())) continue;
             // One push per conversation every 30 seconds is enough to bring the recipient into the chat.
@@ -599,6 +605,7 @@ public class ChatService {
             event.setNextDeliveryAt(now);
             event.setExpiresAt(now.plus(Duration.ofHours(1)));
             events.save(event);
+            if(notifications!=null)notifications.record(event,request.getUserId(),job.getJobId());
         }
     }
 

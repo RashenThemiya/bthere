@@ -5,4 +5,5 @@ import java.util.*;
 public interface UserDeviceRepository extends JpaRepository<UserDevice,Long> {
     List<UserDevice> findAllByDeviceToken(String token);
     List<UserDevice> findAllByUserIdAndStatusOrderByDeviceIdDesc(Long userId,String status);
+    Optional<UserDevice> findByInstallationKey(String installationKey);
 }

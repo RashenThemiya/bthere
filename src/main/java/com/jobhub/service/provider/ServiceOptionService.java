@@ -17,6 +17,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class ServiceOptionService {
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.jobhub.service.engagement.BusinessNotices notices;
 
     private static final Set<String> DELIVERY_MODES = Set.of(
             "PROVIDER_TO_CUSTOMER", "CUSTOMER_TO_PROVIDER", "ONLINE");
@@ -245,6 +247,7 @@ public class ServiceOptionService {
         ProviderServiceOption item = providerOptionRepository.findById(providerOptionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Provider service option not found"));
         String status = request.status().trim().toUpperCase(Locale.ROOT);
+        String previousReview=item.getVerificationStatus();
         item.setAdminStatus(status);
         item.setVerificationStatus(status);
         item.setReviewedBy(reviewerId);
@@ -258,6 +261,7 @@ public class ServiceOptionService {
             throw new ConflictException("Approve the option's required evidence before approving its registration",
                     "REGISTRATION_EVIDENCE_PENDING");
         approvalService.refreshProviderApprovals(assignment.getServiceProviderId());
+        if(notices!=null && !Objects.equals(previousReview,status))notices.providerId(assignment.getServiceProviderId(),"SERVICE_REVIEW_UPDATED","SERVICE_ASSIGNMENT",assignment.getAssignmentId(),"option:"+providerOptionId+":"+item.getReviewedAt(),Map.of("assignmentId",assignment.getAssignmentId().toString(),"optionIds","["+item.getOptionId()+"]","status",status));
         return providerOptionResponse(item, optionRepository.findById(item.getOptionId()).orElse(null));
     }
 
