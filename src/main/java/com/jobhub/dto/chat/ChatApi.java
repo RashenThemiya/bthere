@@ -32,7 +32,12 @@ public final class ChatApi {
     public record MarkDelivered(@NotNull @Positive Long lastDeliveredMessageId) {}
 
     /** role is CUSTOMER or PROVIDER; you is true for the signed-in user. */
-    public record Participant(String role, Long providerId, String displayName, String profilePhoto, boolean you) {}
+    /**
+     * presence is ONLINE, OFFLINE or UNKNOWN for this participant's role (UNKNOWN for yourself, when never reported,
+     * and whenever the chat cannot send). presenceUpdatedAt is when that state began; null when UNKNOWN.
+     */
+    public record Participant(String role, Long providerId, String displayName, String profilePhoto, boolean you,
+                              String presence, Instant presenceUpdatedAt) {}
 
     /**
      * A chat file. url is a signed link that works without auth headers until urlExpiresAt; fetch the attachment or

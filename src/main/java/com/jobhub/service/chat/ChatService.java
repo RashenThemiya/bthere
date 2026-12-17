@@ -59,6 +59,8 @@ import java.util.stream.Collectors;
 public class ChatService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.jobhub.service.engagement.NotificationService notifications;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private ChatPresenceService presence;
     static final Set<String> OPEN_STATUSES = Set.of("CONFIRMED", "IN_PROGRESS",
             "AWAITING_COMPLETION_CONFIRMATION", "NO_SHOW_REVIEW");
     static final Set<String> ENDED_STATUSES = Set.of("COMPLETED", "CANCELLED");
@@ -218,7 +220,7 @@ public class ChatService {
         var list = page.stream().map(m -> view(m, null, names, files, receipts)).toList();
         boolean hasNewer = !page.isEmpty() && messages.existsByJobIdAndMessageIdGreaterThan(jobId, last(page));
         return new ChatThread(jobId, job.getJobStatus(), false, sendUntil(job),
-                members.stream().map(m -> participant(m, null)).toList(), list,
+                participants(members, null, false), list,
                 cursor > 0 && messages.existsByJobIdAndMessageIdLessThan(jobId, cursor + 1), hasNewer, null,
                 maxRead(jobId, null), 0, receipts.allDelivered(), receipts.list());
     }
@@ -281,7 +283,7 @@ public class ChatService {
         var receipts = receipts(jobId, members, viewer.userId());
         long myRead = myRead(jobId, viewer.userId());
         return new ChatThread(jobId, job.getJobStatus(), canSend, sendUntil(job),
-                members.stream().map(m -> participant(m, viewer)).toList(),
+                participants(members, viewer, canSend),
                 page.stream().map(m -> view(m, viewer, names, files, receipts)).toList(), hasOlder, hasNewer,
                 myRead, maxRead(jobId, viewer.userId()), unread(jobId, viewer.userId(), myRead),
                 receipts.allDelivered(), receipts.list());
@@ -501,8 +503,8 @@ public class ChatService {
                         (int) attachments.countByMessageId(latest.getMessageId()));
             }
             var row = new Conversation(job.getJobId(), job.getJobStatus(), canSend,
-                    members.stream().filter(m -> !viewer.userId().equals(m.userId()))
-                            .map(m -> participant(m, viewer)).toList(),
+                    participants(members.stream().filter(m -> !viewer.userId().equals(m.userId())).toList(),
+                            viewer, canSend),
                     last, latest == null ? 0 : unread(job.getJobId(), viewer.userId(), myRead),
                     ctx(context, job).serviceName(), ctx(context, job).optionName(),
                     ctx(context, job).startUtc(), ctx(context, job).marketTimezone(), job.getDeliveryMode(),
@@ -735,9 +737,19 @@ public class ChatService {
         return names;
     }
 
-    private Participant participant(Member m, Viewer viewer) {
-        return new Participant(m.role(), m.providerId(), m.displayName(), m.profilePhoto(),
-                viewer != null && viewer.userId().equals(m.userId()));
+    /** Presence is shown to booking members only while the chat can send; admins and closed chats get UNKNOWN. */
+    private List<Participant> participants(List<Member> members, Viewer viewer, boolean canSend) {
+        Map<String, ChatPresenceService.Presence> states = viewer == null || !canSend || presence == null ? Map.of()
+                : presence.lookup(members.stream().map(Member::userId).toList());
+        return members.stream().map(m -> participant(m, viewer, states)).toList();
+    }
+
+    private Participant participant(Member m, Viewer viewer, Map<String, ChatPresenceService.Presence> states) {
+        boolean you = viewer != null && viewer.userId().equals(m.userId());
+        var p = you || m.userId() == null ? ChatPresenceService.Presence.UNKNOWN
+                : states.getOrDefault(ChatPresenceService.key(m.userId(), m.role()), ChatPresenceService.Presence.UNKNOWN);
+        return new Participant(m.role(), m.providerId(), m.displayName(), m.profilePhoto(), you,
+                p.state(), p.updatedAt());
     }
 
     private Map<Long, List<Attachment>> attachmentsFor(List<ChatMessage> page) {

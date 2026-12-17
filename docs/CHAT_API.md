@@ -203,3 +203,13 @@ Response: `{ "jobId": 40, "yourLastReadMessageId": 102, "unreadCount": 0 }`.
   the first message is sent. Changing either key later makes existing messages unreadable.
 - Tables `chat_message` and `chat_read_state`, and the `booking_dispatch_event.job_id` column, are created by
   Hibernate on startup. See [CHAT_SCHEMA.sql](CHAT_SCHEMA.sql) for manual setups.
+
+## Participant presence
+
+Status: implemented, not yet deployed.
+
+POST `/api/v1/me/presence`, bearer, body `{"state":"FOREGROUND","app":"CUSTOMER"}`. state is FOREGROUND or BACKGROUND; app is CUSTOMER or PROVIDER and must match the account (optional for single-role accounts; otherwise 400 PRESENCE_APP_REQUIRED, mismatch 403 PRESENCE_APP_FORBIDDEN). Response `{"app":"CUSTOMER","presence":"ONLINE","expiresAt":"2026-12-17T10:01:30Z","heartbeatIntervalSeconds":30}`; expiresAt is null after BACKGROUND.
+
+Send FOREGROUND on app open/resume and every 30 seconds while foregrounded; send BACKGROUND when the app goes to the background. A FOREGROUND report older than 90 seconds counts as OFFLINE (covers kills and lost connectivity). Logout, logout-all, password recovery and security revocation set every app of the user OFFLINE.
+
+Each `participants[]` entry in conversations and threads carries `presence` (ONLINE, OFFLINE, UNKNOWN) and `presenceUpdatedAt` (when that state began; null when UNKNOWN). Presence is per participant and per role, so team bookings show each provider separately. It is UNKNOWN for yourself, for users who never reported, for admin views, and whenever `canSend` is false (before confirmation and after the post-booking grace period). Only booking members see it, through the existing chat authorization. Refresh by re-fetching the conversations or thread (e.g. every 30 seconds while the screen is open); no socket event is sent.
