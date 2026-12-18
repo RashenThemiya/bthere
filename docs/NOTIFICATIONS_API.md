@@ -3,7 +3,8 @@
 In-app notification inbox for the customer app and the provider app. Every booking event that
 already sends a visible push (booking confirmed, provider on the way, new booking request…) now
 also creates an inbox row, so the app can show a notification list with an unread badge.
-Implemented locally; not deployed.
+Inbox and WebSocket deployed on staging (live-tested 2026-12-16); FCM push disabled there.
+Non-booking notices (finance, account, support…) use the same inbox: see [Finance notices](#finance-notices).
 
 - Base URL: `https://jobhub.pentarixlabs.com`
 - Send `Authorization: Bearer <token>` on every call.
@@ -53,19 +54,31 @@ both a customer and a provider has two separate inboxes.
   "jobId": 305,
   "read": false,
   "readAt": null,
-  "createdAt": "2026-11-29T18:20:11Z"
+  "createdAt": "2026-11-29T18:20:11Z",
+  "eventId": 9001,
+  "offerId": null,
+  "referenceType": "BOOKING_REQUEST",
+  "referenceId": 118,
+  "category": "BOOKING",
+  "data": {}
 }
 ```
 
-- `type` — the booking event type. Route on it together with `requestId` / `jobId`.
-- `jobId` — null until the booking request has a job (for example `BOOKING_OFFER`).
-- `readAt`, `createdAt` — UTC.
+- `type`: the event type. Route on it together with `requestId` / `jobId` (booking) or
+  `referenceType` / `referenceId` (everything else).
+- `jobId`: null until the booking request has a job (for example `BOOKING_OFFER`).
+- `readAt`, `createdAt`: UTC.
+- `referenceType` / `referenceId`: the record the notice is about (see [Finance notices](#finance-notices)).
+- `category`: `BOOKING`, `SERVICE`, `VERIFICATION`, `FINANCE`, `ACCOUNT`, `SUPPORT`, `CHAT` or `GENERAL`.
+- `data`: context map, **string keys and string values only** (ids are strings). Never `null`; may be
+  `{}`. Treat every key as optional. The field is named `data`, not `context`.
 
 ## 1 / 6. List notifications
-`GET /api/v1/customers/me/notifications?unreadOnly=false&page=0&size=20`
+`GET /api/v1/customers/me/notifications?unreadOnly=false&page=0&size=20&category=FINANCE&type=WALLET_UPDATED`
 
 Spring page: `{"content":[Notification…],"totalElements","totalPages","number","size",…}`.
-`unreadOnly=true` returns only unread rows.
+`unreadOnly=true` returns only unread rows. `category` and `type` are optional filters; an unknown
+category returns 400 `INVALID_NOTIFICATION_CATEGORY`.
 
 ## 2 / 7. Unread count
 `GET /api/v1/customers/me/notifications/unread-count`
@@ -134,6 +147,65 @@ Returns the updated Notification. Calling it again is harmless; `readAt` keeps t
 | `NO_SHOW_CLAIM_APPROVED` | No-show report approved |
 | `NO_SHOW_CLAIM_REJECTED` | No-show report rejected |
 
+## Finance notices
+
+Category `FINANCE`. Same Notification object; `requestId`, `jobId`, `eventId` and `offerId` are `null`.
+Examples below are sanitized (placeholder ids and amounts).
+
+| type | title | referenceType | referenceId | data | Open |
+|---|---|---|---|---|---|
+| `WALLET_UPDATED` | Wallet updated | `WALLET_OPERATION` | ledger operation id | `{"transactionId":"<same id>"}` | Wallet / activity (refresh) |
+| `WITHDRAWAL_REQUESTED` | Withdrawal requested | `WITHDRAWAL` | withdrawalId | `{"withdrawalId":"<same id>"}` | Withdrawal |
+| `WITHDRAWAL_PAID` | Withdrawal sent | `WITHDRAWAL` | withdrawalId | `{}` | Withdrawal |
+| `WITHDRAWAL_REJECTED` | Withdrawal not sent | `WITHDRAWAL` | withdrawalId | `{}` | Withdrawal |
+| `BANK_ACCOUNT_REVIEW_UPDATED` | Bank account review updated | `PAYMENT_INSTRUMENT` | bank `methodId` | `{"status":"VERIFIED"\|"REJECTED"}` | Bank account |
+
+`WALLET_UPDATED` is sent for every posting on the wallet (top-up credited, refund, hold, release,
+settlement, compensation). `transactionId` is the ledger operation id, not an activity row id: refresh
+`GET /api/v1/me/wallets/LKR` and the activity list; there is no detail screen for it.
+
+For `WITHDRAWAL_PAID` / `WITHDRAWAL_REJECTED`, take the id from `referenceId` (`data` is empty) and
+load `GET /api/v1/me/withdrawals/{referenceId}`. Their `message` contains the amount and the bank
+reference or the rejection reason. For a rejected bank account, read the reason from
+`GET /api/v1/me/payment-methods`. Unknown type or referenceType: open the Wallet.
+
+```json
+{ "notificationId": 901, "type": "WALLET_UPDATED", "category": "FINANCE",
+  "title": "Wallet updated", "message": "Your wallet activity was updated. Open the app for details.",
+  "referenceType": "WALLET_OPERATION", "referenceId": 5512, "data": { "transactionId": "5512" },
+  "requestId": null, "jobId": null, "eventId": null, "offerId": null,
+  "read": false, "readAt": null, "createdAt": "2026-12-18T09:15:02Z" }
+```
+
+```json
+{ "notificationId": 902, "type": "WITHDRAWAL_REQUESTED", "category": "FINANCE",
+  "title": "Withdrawal requested", "message": "Your withdrawal request was received. Open the app for its status.",
+  "referenceType": "WITHDRAWAL", "referenceId": 7731, "data": { "withdrawalId": "7731" },
+  "requestId": null, "jobId": null, "eventId": null, "offerId": null,
+  "read": false, "readAt": null, "createdAt": "2026-12-18T09:20:40Z" }
+```
+
+```json
+{ "notificationId": 903, "type": "WITHDRAWAL_PAID", "category": "FINANCE",
+  "title": "Withdrawal sent",
+  "message": "We sent LKR 2,000.00 to your bank account. Reference: TEST. It can take 1-2 working days to appear.",
+  "referenceType": "WITHDRAWAL", "referenceId": 7731, "data": {},
+  "requestId": null, "jobId": null, "eventId": null, "offerId": null,
+  "read": false, "readAt": null, "createdAt": "2026-12-19T05:02:11Z" }
+```
+
+```json
+{ "notificationId": 904, "type": "BANK_ACCOUNT_REVIEW_UPDATED", "category": "FINANCE",
+  "title": "Bank account review updated",
+  "message": "Your bank account verification was updated. Open the app for details.",
+  "referenceType": "PAYMENT_INSTRUMENT", "referenceId": 12, "data": { "status": "VERIFIED" },
+  "requestId": null, "jobId": null, "eventId": null, "offerId": null,
+  "read": false, "readAt": null, "createdAt": "2026-12-17T11:47:30Z" }
+```
+
+A user with both roles gets one row in each inbox. The same objects arrive over the WebSocket inside
+`{"type":"NOTIFICATION","unreadCount":N,"notification":{…}}`.
+
 ## Live updates (WebSocket)
 
 While the app is open, keep one WebSocket open to receive new notifications and badge changes
@@ -160,9 +232,11 @@ Sent right after connecting, and whenever rows are read or deleted (also from an
 { "type": "NOTIFICATION", "unreadCount": 3,
   "notification": { "notificationId": 42, "type": "BOOKING_CONFIRMED", "title": "Booking confirmed",
                     "message": "…", "requestId": 118, "jobId": 305, "read": false,
-                    "readAt": null, "createdAt": "2026-11-29T18:20:11Z" } }
+                    "readAt": null, "createdAt": "2026-11-29T18:20:11Z",
+                    "eventId": 9001, "offerId": null, "referenceType": "BOOKING_REQUEST",
+                    "referenceId": 118, "category": "BOOKING", "data": {} } }
 ```
-A new inbox row (same Notification object as the REST API). Insert it at the top of the list.
+A new inbox row (same Notification object as the REST API, all fields). Insert it at the top of the list.
 
 ```json
 { "type": "PONG" }
