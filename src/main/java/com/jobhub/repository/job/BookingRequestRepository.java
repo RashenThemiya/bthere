@@ -23,6 +23,9 @@ public interface BookingRequestRepository extends JpaRepository<BookingRequest, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from BookingRequest r where r.requestId = :id")
     Optional<BookingRequest> lockById(@Param("id") Long id);
+    List<BookingRequest> findByUserIdAndStatusInAndRequestIdGreaterThanOrderByRequestIdAsc(Long userId, Collection<String> statuses,
+            Long afterRequestId, org.springframework.data.domain.Pageable pageable);
+    List<BookingRequest> findAllByUserIdAndRequestIdIn(Long userId, Collection<Long> requestIds);
     Optional<BookingRequest> findByUserIdAndIdempotencyKey(Long userId, String key);
     boolean existsByUserIdAndOptionIdAndStatusIn(Long userId,Long optionId,Collection<String> statuses);
     List<BookingRequest> findAllByExtendsJobIdOrderByRequestIdAsc(Long extendsJobId);

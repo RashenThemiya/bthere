@@ -14,6 +14,9 @@ public final class CustomerDiscoveryApi {
     public record Access(String status, String action, Eligibility eligibility) {}
     public record ServiceCard(ProviderTypeResponse service, Access access) {}
     public record OptionCard(ServiceOptionResponse option, Access access) {}
+    /** One Home preview entry: the option card plus the parent service it is shown under. */
+    public record HomePreviewItem(ProviderTypeResponse service, ServiceOptionResponse option, Access access) {}
+    public record HomePreview(Long marketId, List<HomePreviewItem> items, boolean hasMore, Instant serverTime) {}
     public record Context(Long marketId, String timezone, OptionCard selection,
                           ServiceDynamicSchemaResponse bookingSchema, List<String> matchingFilters,
                           boolean liveTrackingSupported, List<ProviderFilterDefinition> providerFilters, List<Long> pricingFieldIds,

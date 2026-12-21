@@ -913,4 +913,46 @@ class BookingRequestServiceTest {
     void genieSaysLater(String id,String state){
         lenient().when(genie.fetch(id)).thenAnswer(i -> new com.jobhub.payments.GenieBookingCheckout.Transaction(id,state,100000L,"LKR",request.getPaymentOrderId(),null,"card_payments","VISA"));
     }
+
+    private BookingRequest activeRow(long id,String status) {
+        var r=new BookingRequest();r.setRequestId(id);r.setUserId(5L);r.setStatus(status);r.setMarketId(1L);r.setCurrencyCode("LKR");
+        try{r.setPayloadJson(mapper.writeValueAsString(input));}catch(Exception e){throw new IllegalStateException(e);}return r;
+    }
+    @Test void activeCollectionIsReadOnlyPagedAndCarriesEventCursorReadFirst() {
+        var ev=new BookingDispatchEvent();ev.setEventId(41L);
+        when(events.findTopByUserIdOrderByEventIdDesc(5L)).thenReturn(Optional.of(ev));
+        var rows=List.of(activeRow(3,"MATCHING"),activeRow(8,"PAYMENT_PENDING"),activeRow(9,"PAYMENT_RECONCILIATION"));
+        when(requests.findByUserIdAndStatusInAndRequestIdGreaterThanOrderByRequestIdAsc(eq(5L),eq(BookingRequestService.ACTIVE_STATUSES),eq(0L),any()))
+                .thenReturn(rows);
+        var page=service.active(5L,null,2);
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(3L,8L),page.items().stream().map(View::requestId).toList());
+        org.junit.jupiter.api.Assertions.assertEquals(41L,page.eventCursor());
+        org.junit.jupiter.api.Assertions.assertNotNull(page.nextCursor());
+        var order=inOrder(events,requests);
+        order.verify(events).findTopByUserIdOrderByEventIdDesc(5L);
+        order.verify(requests).findByUserIdAndStatusInAndRequestIdGreaterThanOrderByRequestIdAsc(any(),any(),any(),any());
+        verify(requests,never()).lockById(any());verify(requests,never()).save(any());
+        var tail=List.of(activeRow(9,"PAYMENT_RECONCILIATION"));
+        when(requests.findByUserIdAndStatusInAndRequestIdGreaterThanOrderByRequestIdAsc(eq(5L),any(),eq(8L),any())).thenReturn(tail);
+        var second=service.active(5L,page.nextCursor(),2);
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(9L),second.items().stream().map(View::requestId).toList());
+        org.junit.jupiter.api.Assertions.assertNull(second.nextCursor());
+    }
+    @Test void activeRejectsBadCursorAndLimit() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,() -> service.active(5L,"not-a-cursor",10));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,() -> service.active(5L,null,0));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,() -> service.active(5L,null,101));
+    }
+    @Test void batchReturnsOwnedRowsAndReportsForeignOrUnknownAsNotFound() {
+        when(events.findTopByUserIdOrderByEventIdDesc(5L)).thenReturn(Optional.empty());
+        var owned=List.of(activeRow(8,"COMPLETED"));
+        when(requests.findAllByUserIdAndRequestIdIn(eq(5L),any())).thenReturn(owned);
+        var out=service.batch(5L,List.of(8L,99L,8L));
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(8L),out.items().stream().map(View::requestId).toList());
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(99L),out.notFound());
+        org.junit.jupiter.api.Assertions.assertEquals(0L,out.eventCursor());
+        verify(requests,never()).lockById(any());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,() -> service.batch(5L,List.of()));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,() -> service.batch(5L,java.util.stream.LongStream.rangeClosed(1,51).boxed().toList()));
+    }
 }

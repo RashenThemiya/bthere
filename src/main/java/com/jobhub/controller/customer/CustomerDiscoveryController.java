@@ -20,6 +20,9 @@ public class CustomerDiscoveryController {
     public List<ServiceCard> services(@AuthenticationPrincipal AuthenticatedUser user, @RequestParam Long marketId) {
         return service.services(user.id(), marketId);
     }
+    @GetMapping("/home/service-preview")
+    public HomePreview homePreview(@AuthenticationPrincipal AuthenticatedUser user, @RequestParam Long marketId,
+            @RequestParam(defaultValue = "3") int limit) { return service.homePreview(user.id(), marketId, limit); }
     @GetMapping("/services/{serviceTypeId}/options")
     public List<OptionCard> options(@AuthenticationPrincipal AuthenticatedUser user, @RequestParam Long marketId,
             @PathVariable Long serviceTypeId) { return service.options(user.id(), marketId, serviceTypeId); }

@@ -20,6 +20,11 @@ public class CustomerBookingRequestController {
     @PostMapping("/booking-requests") @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public View create(@AuthenticationPrincipal AuthenticatedUser user,@RequestHeader("Idempotency-Key") String key,
                        @Valid @RequestBody Create input) {return service.create(user.id(),key,input);}
+    @GetMapping("/booking-requests/active")
+    public ActivePage active(@AuthenticationPrincipal AuthenticatedUser user,@RequestParam(required=false) String cursor,
+            @RequestParam(defaultValue="50") int limit) {return service.active(user.id(),cursor,limit);}
+    @GetMapping("/booking-requests/batch")
+    public Batch batch(@AuthenticationPrincipal AuthenticatedUser user,@RequestParam List<Long> ids) {return service.batch(user.id(),ids);}
     @GetMapping("/booking-requests/{id}")
     public View get(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long id) {return service.get(user.id(),id);}
     /** Optional body {"extraAmount": 180.00}: total extra offered to providers this time (see extra-pay-options). */

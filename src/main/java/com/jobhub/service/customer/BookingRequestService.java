@@ -401,6 +401,46 @@ public class BookingRequestService {
     private java.math.BigDecimal offeredFee(BookingOffer o,BookingRequest r){return o.getQuotedAmount()==null?r.getPlatformFee():o.getPlatformFee();}
     private java.math.BigDecimal offeredNet(BookingOffer o,BookingRequest r){return o.getQuotedAmount()==null?r.getProviderEarnings():o.getProviderEarnings();}
 
+    /** Owned requests that still need the customer's attention or payment recovery. */
+    public static final List<String> ACTIVE_STATUSES = List.of("MATCHING","AWAITING_CUSTOMER_CONFIRMATION",
+            "PAYMENT_PENDING","PAYMENT_RECONCILIATION","PAYMENT_REVIEW");
+    public static final int ACTIVE_MAX_LIMIT = 100, BATCH_MAX_IDS = 50;
+
+    /** Read-only: no locks, no expiry ticks. The event cursor is read first so later changes appear as newer events. */
+    @Transactional(readOnly = true)
+    public ActivePage active(Long userId,String cursor,int limit) {
+        if(limit<1||limit>ACTIVE_MAX_LIMIT) throw new IllegalArgumentException("limit must be between 1 and "+ACTIVE_MAX_LIMIT);
+        long eventCursor=eventCursor(userId), after=decodeCursor(cursor);
+        var rows=requests.findByUserIdAndStatusInAndRequestIdGreaterThanOrderByRequestIdAsc(userId,ACTIVE_STATUSES,after,
+                org.springframework.data.domain.PageRequest.of(0,limit+1));
+        boolean more=rows.size()>limit; var page=more?rows.subList(0,limit):rows;
+        String next=more?java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(("r:"+page.get(page.size()-1).getRequestId()).getBytes(StandardCharsets.UTF_8)):null;
+        return new ActivePage(page.stream().map(this::view).toList(),next,eventCursor,Instant.now());
+    }
+    /** Read-only readback of explicitly supplied ids. Foreign and unknown ids are reported identically in notFound. */
+    @Transactional(readOnly = true)
+    public Batch batch(Long userId,List<Long> ids) {
+        if(ids==null||ids.isEmpty()) throw new IllegalArgumentException("ids is required");
+        var wanted=new java.util.LinkedHashSet<Long>();
+        for(Long id:ids){ if(id==null||id<1) throw new IllegalArgumentException("ids must be positive"); wanted.add(id); }
+        if(wanted.size()>BATCH_MAX_IDS) throw new IllegalArgumentException("At most "+BATCH_MAX_IDS+" ids per request");
+        long eventCursor=eventCursor(userId);
+        var found=new java.util.HashMap<Long,BookingRequest>();
+        requests.findAllByUserIdAndRequestIdIn(userId,wanted).forEach(r -> found.put(r.getRequestId(),r));
+        var items=new java.util.ArrayList<View>(); var missing=new java.util.ArrayList<Long>();
+        for(Long id:wanted){ var r=found.get(id); if(r==null) missing.add(id); else items.add(view(r)); }
+        return new Batch(items,missing,eventCursor,Instant.now());
+    }
+    private long eventCursor(Long userId){return events.findTopByUserIdOrderByEventIdDesc(userId).map(BookingDispatchEvent::getEventId).orElse(0L);}
+    private static long decodeCursor(String cursor) {
+        if(cursor==null||cursor.isBlank()) return 0L;
+        try{
+            String v=new String(java.util.Base64.getUrlDecoder().decode(cursor.trim()),StandardCharsets.UTF_8);
+            if(!v.startsWith("r:")) throw new IllegalArgumentException();
+            long id=Long.parseLong(v.substring(2)); if(id<0) throw new IllegalArgumentException(); return id;
+        }catch(IllegalArgumentException e){throw new IllegalArgumentException("Invalid cursor");}
+    }
+
     @Transactional
     public View get(Long userId,Long id) { var r=owned(userId,id); tick(r); return view(r); }
     @Transactional

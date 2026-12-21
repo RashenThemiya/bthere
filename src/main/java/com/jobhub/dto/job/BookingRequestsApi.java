@@ -29,6 +29,10 @@ public final class BookingRequestsApi {
             this(enabled,minimumNoticeMinutes,offerTimeoutSeconds,confirmationTimeoutSeconds,matchingTimeoutSeconds,maximumRadiusKm,null);
         }
     }
+    /** Read-only startup snapshot of owned requests needing attention; eventCursor was read before the rows. */
+    public record ActivePage(List<View> items, String nextCursor, Long eventCursor, Instant serverTime) {}
+    /** Read-only batch readback of supplied ids; notFound holds ids that do not exist or are not owned. */
+    public record Batch(List<View> items, List<Long> notFound, Long eventCursor, Instant serverTime) {}
     public record View(Long requestId, String status, String selectionMode, Long offerId,
                        Long providerId, Instant offerExpiresAt, Instant confirmationExpiresAt,
                        Long jobId, String paymentStatus, BigDecimal expectedAmount, String currencyCode,

@@ -52,6 +52,26 @@ public class CustomerDiscoveryService {
         }
         return result;
     }
+    public static final int HOME_PREVIEW_MAX = 10;
+    /**
+     * Home preview: the first unique options in catalog order (service order, then option order). A shared option is
+     * shown under the first service in that order that lists it. Ineligible options keep their access status.
+     */
+    public HomePreview homePreview(Long userId, Long marketId, int limit) {
+        if (limit < 1 || limit > HOME_PREVIEW_MAX) throw new IllegalArgumentException("limit must be between 1 and " + HOME_PREVIEW_MAX);
+        List<HomePreviewItem> items = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        boolean more = false;
+        outer:
+        for (var card : services(userId, marketId)) {
+            for (var option : options(userId, marketId, card.service().id())) {
+                if (!seen.add(option.option().optionId())) continue;
+                if (items.size() == limit) { more = true; break outer; }
+                items.add(new HomePreviewItem(card.service(), option.option(), option.access()));
+            }
+        }
+        return new HomePreview(marketId, items, more, Instant.now());
+    }
     public List<OptionCard> options(Long userId, Long marketId, Long serviceId) {
         profiles.get(userId); availability.requireOffering(marketId, serviceId);
         return optionService.list(serviceId, false).stream().map(o -> new OptionCard(o,
