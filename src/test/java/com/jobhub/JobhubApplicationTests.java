@@ -67,6 +67,7 @@ class JobhubApplicationTests {
     @MockitoBean private com.jobhub.service.engagement.GeneralNotificationDelivery generalNotificationDelivery;
     @MockitoBean private com.jobhub.service.engagement.DeviceRegistrationService deviceRegistrationService;
     @MockitoBean private com.jobhub.service.engagement.NotificationRetention notificationRetention;
+    @MockitoBean private com.jobhub.config.UpdateModeSchemaRepair updateModeSchemaRepair;
     @MockitoBean private com.jobhub.repository.auth.UserCommunicationPreferenceRepository communicationPreferences;
     @MockitoBean private com.jobhub.service.provider.ProviderEvidenceRevisionService evidenceRevisionService;
     @MockitoBean private com.jobhub.service.provider.ProviderEvidenceUploadService evidenceUploadService;
@@ -95,6 +96,7 @@ class JobhubApplicationTests {
     @MockitoBean private com.jobhub.repository.chat.ChatMessageRepository chatMessages;
     @MockitoBean private com.jobhub.repository.chat.ChatReadStateRepository chatReadStates;
     @MockitoBean private com.jobhub.repository.chat.ChatAttachmentRepository chatAttachments;
+    @MockitoBean private com.jobhub.repository.chat.ChatPresenceRepository chatPresences;
     @MockitoBean private com.jobhub.repository.job.BookingPaymentNoticeRepository bookingPaymentNotices;
     @MockitoBean private com.jobhub.repository.job.JobProviderTrackingRepository jobProviderTrackings;
     @MockitoBean private com.jobhub.repository.job.ProviderLiveLocationRepository providerLiveLocations;
