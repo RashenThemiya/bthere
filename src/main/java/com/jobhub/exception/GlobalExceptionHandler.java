@@ -101,6 +101,7 @@ public class GlobalExceptionHandler {
         );
         problem.setTitle("Resource conflict");
         code(problem, exception.getCode());
+        if (exception instanceof DetailedConflictException detailed) detailed.getDetails().forEach(problem::setProperty);
         return problem;
     }
 
@@ -135,7 +136,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleMaxUploadSize(MaxUploadSizeExceededException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.PAYLOAD_TOO_LARGE,
-                "File must not exceed 10 MB"
+                "File must not exceed 10 MiB (10485760 bytes)"
         );
         problem.setTitle("Uploaded file is too large");
         problem.setProperty("code", "FILE_TOO_LARGE");

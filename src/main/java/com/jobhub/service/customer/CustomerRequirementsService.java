@@ -34,6 +34,13 @@ public class CustomerRequirementsService {
     private final ServiceOptionRepository options;
     private final S3PrivateDocumentService files;
     private final ObjectMapper mapper;
+    // Optional collaborators (field-injected so existing constructors and tests stay unchanged).
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CustomerDocumentNotices notices;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CustomerDocumentUploadRepository uploads;
+    /** Stored states an accidental identical retry must not disturb (a REJECTED, EXPIRED or stale answer is resubmitted). */
+    private static final Set<String> REPLAYABLE = Set.of("PENDING", "APPROVED", "PROVIDED");
 
     @Transactional
     public Requirement create(Definition definition) {
@@ -61,6 +68,8 @@ public class CustomerRequirementsService {
                 submissions.save(answer);
             }
             invalidateDependents(answer.getCustomerId(), entity.getCode());
+            // Every existing answer is now for an old definition: the customer must resubmit.
+            if (notices != null) notices.actionRequired(answer, entity);
         }
         return response(requirements.save(entity));
     }
@@ -208,16 +217,30 @@ public class CustomerRequirementsService {
     }
 
     @Transactional
+    /**
+     * Saves answers. Idempotent: an entry identical to the stored answer (same value, expiry and current definition)
+     * whose stored status is PENDING, APPROVED or PROVIDED is returned unchanged; it does not restart review or
+     * change answerVersion. Identical resubmission of a REJECTED, EXPIRED or outdated answer is a real resubmission.
+     * Optional expectedAnswerVersion / expectedDefinitionVersion reject stale edits with a structured 409 (an
+     * identical replay is still accepted, so a retry after a lost response never conflicts with itself).
+     */
     public List<Submission> submit(Long userId, Submit request) {
         var customer = customer(userId);
+        // One customer's submissions run one at a time: concurrent identical retries become replays.
+        customers.lockById(customer.getCustomerId());
         var existing = answers(customer.getCustomerId());
         var active = activeDefinitions();
         Set<Long> ids = new HashSet<>();
+        Set<Long> replays = new HashSet<>();
         // Validate the whole batch before mutating managed entities.
         for (var entry : request.submissions()) {
             if (!ids.add(entry.requirementId())) throw new IllegalArgumentException("Duplicate requirement ID");
             var r = active.values().stream().filter(x -> x.getRequirementId().equals(entry.requirementId()))
                     .findFirst().orElseThrow(() -> new ResourceNotFoundException("Active customer requirement not found"));
+            var current = existing.get(r.getRequirementId());
+            if (identical(current, r, entry)) { replays.add(r.getRequirementId()); continue; }
+            requireVersions(current, r, entry);
+            lockUploads(userId, r, entry.value());
             validateValue(userId, r, entry.value());
             if (entry.expiresOn() != null && entry.expiresOn().isBefore(today())) {
                 throw new IllegalArgumentException("Evidence expiry date cannot be in the past");
@@ -226,6 +249,8 @@ public class CustomerRequirementsService {
         List<CustomerRequirementSubmission> saved = new ArrayList<>();
         for (var entry : request.submissions()) {
             var r = requirement(entry.requirementId());
+            if (replays.contains(r.getRequirementId())) { saved.add(existing.get(r.getRequirementId())); continue; }
+            markSubmitted(r, entry.value());
             var s = existing.getOrDefault(r.getRequirementId(), new CustomerRequirementSubmission());
             s.setCustomerId(customer.getCustomerId()); s.setRequirementId(r.getRequirementId());
             s.setValueJson(json(entry.value())); s.setExpiresOn(entry.expiresOn());
@@ -240,6 +265,54 @@ public class CustomerRequirementsService {
         existing = answers(customer.getCustomerId());
         var currentAnswers = existing;
         return saved.stream().map(s -> submissionResponse(s, requirement(s.getRequirementId()), currentAnswers, active)).toList();
+    }
+
+    /** Same value (compared as JSON), expiry and definition, and not in a state that needs resubmitting. */
+    private boolean identical(CustomerRequirementSubmission s, CustomerRequirement r, Entry entry) {
+        return s != null && REPLAYABLE.contains(s.getStatus())
+                && Objects.equals(s.getDefinitionVersion(), r.getDefinitionVersion())
+                && Objects.equals(s.getExpiresOn(), entry.expiresOn())
+                && !expired(s)
+                && read(s.getValueJson()).equals(entry.value());
+    }
+
+    private void requireVersions(CustomerRequirementSubmission s, CustomerRequirement r, Entry entry) {
+        int currentAnswer = s == null || s.getAnswerVersion() == null ? 0 : s.getAnswerVersion();
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("requirementId", r.getRequirementId());
+        details.put("currentAnswerVersion", currentAnswer);
+        details.put("currentDefinitionVersion", r.getDefinitionVersion());
+        details.put("currentStatus", s == null ? "MISSING" : s.getStatus());
+        if (entry.expectedDefinitionVersion() != null && !entry.expectedDefinitionVersion().equals(r.getDefinitionVersion())) {
+            throw new DetailedConflictException("The requirement changed; reload it and submit again",
+                    "REQUIREMENT_DEFINITION_CHANGED", details);
+        }
+        if (entry.expectedAnswerVersion() != null && entry.expectedAnswerVersion() != currentAnswer) {
+            throw new DetailedConflictException("This document was changed elsewhere; reload it before submitting",
+                    "SUBMISSION_VERSION_CONFLICT", details);
+        }
+    }
+
+    /** Locks tracked upload rows so the cleanup worker cannot remove a file this submission is about to use. */
+    private void lockUploads(Long userId, CustomerRequirement r, JsonNode value) {
+        if (uploads == null || !upload(r.getFieldType()) || value == null || !value.path("files").isArray()) return;
+        for (JsonNode file : value.get("files")) {
+            String key = file.path("key").asText(null);
+            if (key == null) continue;
+            uploads.lockByObjectKey(key).ifPresent(u -> {
+                if (!userId.equals(u.getUserId()) || "DELETED".equals(u.getStatus()))
+                    throw new IllegalArgumentException("Uploaded file does not exist");
+            });
+        }
+    }
+
+    private void markSubmitted(CustomerRequirement r, JsonNode value) {
+        if (uploads == null || !upload(r.getFieldType()) || value == null || !value.path("files").isArray()) return;
+        for (JsonNode file : value.get("files")) {
+            uploads.lockByObjectKey(file.path("key").asText("")).filter(u -> "UPLOADED".equals(u.getStatus())).ifPresent(u -> {
+                u.setStatus("SUBMITTED"); u.setSubmittedAt(java.time.Instant.now()); uploads.save(u);
+            });
+        }
     }
 
     public Page<Submission> queue(String status, Pageable pageable) {
@@ -284,6 +357,7 @@ public class CustomerRequirementsService {
         s.setRejectionReason("REJECTED".equals(request.status()) ? request.rejectionReason().trim() : null);
         s = submissions.save(s);
         if ("REJECTED".equals(request.status())) invalidateDependents(s.getCustomerId(), r.getCode());
+        if (notices != null) notices.reviewed(s, r);
         answers.put(s.getRequirementId(), s);
         return submissionResponse(s, r, answers, all);
     }

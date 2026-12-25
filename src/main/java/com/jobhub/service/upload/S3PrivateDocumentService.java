@@ -24,7 +24,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class S3PrivateDocumentService {
 
-    private static final long MAX_DOCUMENT_BYTES = 100L * 1024L * 1024L;
+    /** The single per-file limit for private uploads: 10 MiB. The multipart request limit is set slightly higher. */
+    public static final long MAX_DOCUMENT_BYTES = 10L * 1024L * 1024L;
     private static final Map<String, String> EXTENSIONS = Map.of(
             "application/pdf", ".pdf",
             "image/jpeg", ".jpg",
@@ -34,54 +35,68 @@ public class S3PrivateDocumentService {
 
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
+    /** Optional so standalone tests keep their constructor; production records every customer upload. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.jobhub.repository.customer.CustomerDocumentUploadRepository customerUploads;
 
     @Value("${app.storage.s3.bucket}")
     private String bucket;
 
     public FileUploadResponse upload(Long userId, MultipartFile file) {
-        return uploadToPrefix("providers/" + userId + "/documents/", file);
+        return uploadToPrefix("providers/" + userId + "/documents/", file, false);
     }
 
+    /**
+     * Customer evidence: the declared type must match the file's content. The upload is recorded so it can be
+     * found if it is never submitted.
+     */
     public FileUploadResponse uploadCustomer(Long userId, MultipartFile file) {
-        return uploadToPrefix("customers/" + userId + "/documents/", file);
+        var response = uploadToPrefix("customers/" + userId + "/documents/", file, true);
+        if (customerUploads != null) {
+            var row = new com.jobhub.entity.customer.CustomerDocumentUpload();
+            row.setUserId(userId); row.setObjectKey(response.key()); row.setContentType(response.contentType());
+            row.setSizeBytes(response.size()); row.setStatus("UPLOADED"); row.setCreatedAt(Instant.now());
+            customerUploads.save(row);
+        }
+        return response;
     }
 
-    private FileUploadResponse uploadToPrefix(String prefix, MultipartFile file) {
-        validate(file);
-        String contentType = file.getContentType().toLowerCase();
-        String key = prefix
-                + UUID.randomUUID() + EXTENSIONS.get(contentType);
-        return uploadRegistrationObject(key, file);
+    private FileUploadResponse uploadToPrefix(String prefix, MultipartFile file, boolean strict) {
+        var checked = inspect(file, strict);
+        String key = prefix + UUID.randomUUID() + EXTENSIONS.get(checked.contentType());
+        return put(key, checked);
     }
 
     /** Internal entry point for durably reserved registration keys and existing flat private-document uploads. */
     public FileUploadResponse uploadRegistrationObject(String key, MultipartFile file) {
-        validate(file);
+        var checked = inspect(file, false);
         if (!key.matches("providers/[0-9]+/documents/(?:registration|revisions)/[a-f0-9-]+/[a-f0-9-]+\\.(pdf|jpg|png|webp)")) {
             // Normal document uploads retain their original flat namespace.
             if (!key.matches("(?:providers|customers)/[0-9]+/documents/[a-f0-9-]+\\.(pdf|jpg|png|webp)"))
                 throw new IllegalArgumentException("Invalid private upload key");
         }
-        String contentType = file.getContentType().toLowerCase(java.util.Locale.ROOT);
-        try {
-            s3Client.putObject(
-                    PutObjectRequest.builder()
-                            .bucket(requireBucket())
-                            .key(key)
-                            .contentType(contentType)
-                            .contentLength(file.getSize())
-                            .build(),
-                    RequestBody.fromInputStream(file.getInputStream(), file.getSize())
-            );
-        } catch (IOException exception) {
-            throw new IllegalStateException("Could not read the uploaded document", exception);
-        }
-        return new FileUploadResponse(
-                key,
-                "s3://" + bucket + "/" + key,
-                contentType,
-                file.getSize()
+        return put(key, checked);
+    }
+
+    private FileUploadResponse put(String key, Checked checked) {
+        s3Client.putObject(
+                PutObjectRequest.builder()
+                        .bucket(requireBucket())
+                        .key(key)
+                        .contentType(checked.contentType())
+                        .contentLength((long) checked.bytes().length)
+                        .build(),
+                RequestBody.fromBytes(checked.bytes())
         );
+        return new FileUploadResponse(key, "s3://" + bucket + "/" + key, checked.contentType(), checked.bytes().length);
+    }
+
+    /** Cleanup worker only: a tracked, unsubmitted customer upload past its retention period. */
+    public void deleteCustomerUpload(String key) {
+        if (key == null || !key.matches("customers/[0-9]+/documents/[a-f0-9-]+\\.(pdf|jpg|png|webp)"))
+            throw new IllegalArgumentException("Invalid customer cleanup key");
+        s3Client.deleteObject(software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder()
+                .bucket(requireBucket()).key(key).build());
     }
 
     /** Only unused, tracked registration objects may be passed by the cleanup worker. */
@@ -199,17 +214,40 @@ public class S3PrivateDocumentService {
         );
     }
 
-    private void validate(MultipartFile file) {
+    record Checked(String contentType, byte[] bytes) {}
+
+    /**
+     * Size and declared type for every upload. strict (customer evidence) also checks the actual content: it must be
+     * a well-formed PDF, JPEG, PNG or WebP matching the declared type. Provider flows (strict=false) keep their
+     * original behaviour unchanged; hardening them is a separate, approved change.
+     */
+    Checked inspect(MultipartFile file, boolean strict) {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Document file is required");
         }
         if (file.getSize() > MAX_DOCUMENT_BYTES) {
-            throw new IllegalArgumentException("Document must not exceed 100 MB");
+            throw new com.jobhub.exception.ApiException(org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE,
+                    "FILE_TOO_LARGE", "File must not exceed 10 MiB (10485760 bytes)");
         }
-        String contentType = file.getContentType();
-        if (contentType == null || !EXTENSIONS.containsKey(contentType.toLowerCase())) {
-            throw new IllegalArgumentException("Only PDF, JPG, PNG and WebP files are allowed");
+        String declared = file.getContentType() == null ? null : file.getContentType().toLowerCase(java.util.Locale.ROOT);
+        if (declared == null || !EXTENSIONS.containsKey(declared)) {
+            throw new com.jobhub.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "UNSUPPORTED_FILE_TYPE", "Only PDF, JPG, PNG and WebP files are allowed");
         }
+        byte[] bytes;
+        try { bytes = file.getBytes(); }
+        catch (IOException exception) { throw new IllegalStateException("Could not read the uploaded document", exception); }
+        if (!strict) return new Checked(declared, bytes);
+        String actual = FileSignatures.detect(bytes);
+        if (actual == null) {
+            throw new com.jobhub.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "INVALID_FILE_CONTENT", "The file is damaged or is not a PDF, JPG, PNG or WebP file");
+        }
+        if (strict && !actual.equals(declared)) {
+            throw new com.jobhub.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "FILE_CONTENT_MISMATCH", "The file content does not match its type (" + declared + ")");
+        }
+        return new Checked(actual, bytes);
     }
 
     private String normalizeKey(String value) {

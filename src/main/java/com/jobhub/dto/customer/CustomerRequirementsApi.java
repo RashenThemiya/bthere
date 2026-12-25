@@ -27,7 +27,18 @@ public final class CustomerRequirementsApi {
             @Min(0) Integer displayOrder
     ) {}
     public record Requirement(Long requirementId, int version, String status, Definition definition) {}
-    public record Entry(@NotNull Long requirementId, @NotNull JsonNode value, LocalDate expiresOn) {}
+    /**
+     * One answer. expectedAnswerVersion (optional): the answerVersion the client last read, 0 when nothing was
+     * submitted yet; a mismatch is 409 SUBMISSION_VERSION_CONFLICT. expectedDefinitionVersion (optional): the
+     * requirement definitionVersion the form was built from; a mismatch is 409 REQUIREMENT_DEFINITION_CHANGED.
+     * Omitting both keeps the original last-write-wins behaviour.
+     */
+    public record Entry(@NotNull Long requirementId, @NotNull JsonNode value, LocalDate expiresOn,
+                        @PositiveOrZero Integer expectedAnswerVersion, @Positive Integer expectedDefinitionVersion) {
+        public Entry(Long requirementId, JsonNode value, LocalDate expiresOn) {
+            this(requirementId, value, expiresOn, null, null);
+        }
+    }
     public record Submit(@NotNull @Size(max = 100) List<@NotNull @Valid Entry> submissions) {}
     public record Submission(Long submissionId, Long customerId, Long requirementId, String code,
                              JsonNode value, String status, String storedStatus, LocalDate expiresOn,

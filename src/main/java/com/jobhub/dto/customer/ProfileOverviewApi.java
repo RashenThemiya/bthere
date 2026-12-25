@@ -53,7 +53,9 @@ public final class ProfileOverviewApi {
      * upload limit. Upload every file with uploadEndpoint (POST /api/v1/uploads/documents, also for IMAGE_UPLOAD).
      */
     public record UploadRules(int minimumFiles, int maximumFiles, int maximumFileSizeMb, List<String> allowedFileTypes,
-                              List<String> allowedContentTypes, String uploadEndpoint) {}
+                              List<String> allowedContentTypes, String uploadEndpoint,
+                              /* Exact per-file limit in bytes (smaller of the server limit and the requirement's). */
+                              long maximumFileSizeBytes) {}
 
     /** scope GLOBAL means every service (ids/names null); SERVICE or OPTION name the service/option it applies to. */
     public record DocumentService(String scope, Long serviceTypeId, String serviceName, Long optionId, String optionName) {}

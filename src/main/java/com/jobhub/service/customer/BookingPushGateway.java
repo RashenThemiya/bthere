@@ -145,7 +145,7 @@ public class BookingPushGateway {
         if(n.getContextJson()!=null)try {
             var context=mapper.readTree(n.getContextJson());
             context.fields().forEachRemaining(e -> {
-                if(java.util.Set.of("assignmentId","optionIds","documentId","revisionId","certificateId","educationId","transactionId","ticketId","withdrawalId","status").contains(e.getKey())
+                if(java.util.Set.of("assignmentId","optionIds","documentId","revisionId","certificateId","educationId","transactionId","ticketId","withdrawalId","status","requirementId","requirementCode","answerVersion","definitionVersion","serviceTypeIds","scope").contains(e.getKey())
                         && e.getValue().isTextual()&&e.getValue().asText().matches("[A-Za-z0-9_\\[\\], -]{1,2048}"))data.put(e.getKey(),e.getValue().asText());
             });
         } catch(Exception e) {throw new IllegalArgumentException("Invalid notification context");}

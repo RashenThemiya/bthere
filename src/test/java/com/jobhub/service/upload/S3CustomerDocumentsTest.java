@@ -93,7 +93,8 @@ class S3CustomerDocumentsTest {
 
     @Test void customerUploadsUsePrivateCustomerNamespace() {
         ReflectionTestUtils.setField(service, "bucket", "test-private");
-        var result = service.uploadCustomer(25L, new MockMultipartFile("file", "nic.pdf", "application/pdf", new byte[]{1}));
+        var result = service.uploadCustomer(25L, new MockMultipartFile("file", "nic.pdf", "application/pdf",
+                "%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n".getBytes()));
         assertThat(result.key()).startsWith("customers/25/documents/");
         assertThat(result.url()).startsWith("s3://test-private/customers/25/documents/");
     }

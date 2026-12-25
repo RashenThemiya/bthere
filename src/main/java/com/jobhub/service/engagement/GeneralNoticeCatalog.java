@@ -24,6 +24,11 @@ public final class GeneralNoticeCatalog {
         entry("SECURITY_UPDATED","Account security updated","Your account security settings changed. Open the app to review them."),
         entry("CHAT_MESSAGE_FROM_CUSTOMER","New message","Open the app to read your new message."),
         entry("CHAT_MESSAGE_FROM_PROVIDER","New message","Open the app to read your new message."),
+        entry("CUSTOMER_DOCUMENT_APPROVED","Document approved","A document you submitted was approved. Open the app for details."),
+        entry("CUSTOMER_DOCUMENT_REJECTED","Document needs attention","A document you submitted was reviewed. Open the app to see what to do next."),
+        entry("CUSTOMER_DOCUMENT_ACTION_REQUIRED","Document update needed","A document requirement changed. Open the app to update your document."),
+        entry("CUSTOMER_DOCUMENT_EXPIRING_SOON","Document expiring soon","A document you submitted expires soon. Open the app to renew it."),
+        entry("CUSTOMER_DOCUMENT_EXPIRED","Document expired","A document you submitted has expired. Open the app to renew it."),
         entry("QA_TEST","Notification test","This is an authorized test notification."));
     private static Map.Entry<String,String[]> entry(String k,String t,String b) { return Map.entry(k,new String[]{t,b}); }
     public static String[] text(String type) {
@@ -33,7 +38,7 @@ public final class GeneralNoticeCatalog {
     public static String category(String type) {
         if(type==null)return "GENERAL";
         if(type.startsWith("SERVICE_"))return "SERVICE";
-        if(type.startsWith("DOCUMENT_")||type.startsWith("EVIDENCE_")||type.startsWith("CERTIFICATE_")||type.startsWith("EDUCATION_")||type.startsWith("SKILL_"))return "VERIFICATION";
+        if(type.startsWith("CUSTOMER_DOCUMENT_")||type.startsWith("DOCUMENT_")||type.startsWith("EVIDENCE_")||type.startsWith("CERTIFICATE_")||type.startsWith("EDUCATION_")||type.startsWith("SKILL_"))return "VERIFICATION";
         if(type.startsWith("WALLET_")||type.startsWith("WITHDRAWAL_")||type.startsWith("BANK_ACCOUNT_")||type.startsWith("PENALTY_"))return "FINANCE";
         if(type.startsWith("SECURITY_")||type.startsWith("ACCOUNT_"))return "ACCOUNT";
         if(type.startsWith("SUPPORT_"))return "SUPPORT";

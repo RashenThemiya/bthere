@@ -230,8 +230,11 @@ public class ProfileOverviewService {
         if ("IMAGE_UPLOAD".equals(d.fieldType())) types = types.stream().filter(t -> !"PDF".equals(t)).toList();
         int serverMb = uploadLimit == null ? 10 : (int) Math.max(1, uploadLimit.toMegabytes());
         int definitionMb = d.maximumFileSizeMb() == null ? 100 : d.maximumFileSizeMb();
+        long serverBytes = Math.min(com.jobhub.service.upload.S3PrivateDocumentService.MAX_DOCUMENT_BYTES,
+                uploadLimit == null ? Long.MAX_VALUE : uploadLimit.toBytes());
+        long bytes = Math.min(serverBytes, definitionMb * 1024L * 1024L);
         return new UploadRules(d.minimumFiles() == null ? 1 : d.minimumFiles(), d.maximumFiles() == null ? 1 : d.maximumFiles(),
-                Math.min(serverMb, definitionMb), types, types.stream().map(CONTENT_TYPES::get).toList(), UPLOAD_ENDPOINT);
+                Math.min(serverMb, definitionMb), types, types.stream().map(CONTENT_TYPES::get).toList(), UPLOAD_ENDPOINT, bytes);
     }
 
     private static List<String> fileKeys(com.jobhub.dto.customer.CustomerRequirementsApi.Submission s) {

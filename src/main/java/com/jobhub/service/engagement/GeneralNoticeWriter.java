@@ -19,7 +19,7 @@ public class GeneralNoticeWriter {
     private final NotificationRepository rows;
     private final ObjectMapper mapper;
     private final ApplicationEventPublisher events;
-    private static final Set<String> CONTEXT=Set.of("assignmentId","optionIds","documentId","revisionId","certificateId","educationId","transactionId","ticketId","withdrawalId","status");
+    private static final Set<String> CONTEXT=Set.of("assignmentId","optionIds","documentId","revisionId","certificateId","educationId","transactionId","ticketId","withdrawalId","status","requirementId","requirementCode","answerVersion","definitionVersion","serviceTypeIds","scope");
     @Transactional
     public void write(Long user,String audience,String type,String title,String message,String referenceType,Long referenceId,String operationKey,Map<String,String> context) {
         if(user==null)return;
