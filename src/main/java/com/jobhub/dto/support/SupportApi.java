@@ -68,6 +68,23 @@ public final class SupportApi {
 
     public record LegalDocuments(List<LegalDocument> documents) {}
 
+    // ---- Legal acceptance (signed-in customer or provider) ----
+
+    /** One document in effect for the caller's app, and whether the caller accepted that exact version. */
+    public record LegalRequirement(LegalDocument document, boolean accepted, Instant acceptedAt) {}
+
+    /** allAccepted: every document in effect is accepted (true when none is published). */
+    public record LegalAcceptanceStatus(String audience, Long marketId, boolean allAccepted, List<LegalRequirement> documents) {}
+
+    public record LegalAccept(
+            @NotEmpty(message = "documentIds is required") @Size(max = 10, message = "At most 10 documentIds")
+            List<@NotNull @Positive Long> documentIds,
+            @Pattern(regexp = "^(CUSTOMER|SERVICE_PROVIDER)$", message = "Audience must be CUSTOMER or SERVICE_PROVIDER")
+            String audience,
+            @Positive Long marketId,
+            String lang
+    ) {}
+
     // ---- Admin ----
 
     public record FaqWrite(

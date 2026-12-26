@@ -1,6 +1,6 @@
 # Customer startup read APIs
 
-Status: implemented locally on 2026-12-21. **Not deployed** to `https://jobhub.pentarixlabs.com` yet. All three endpoints are read-only: they take no lock, never expire a request and change nothing. Examples use synthetic values.
+Status: implemented on 2026-12-21 and shipped in commit `fdae442`. **Deployed** to `https://staging-api.bthere.site` and `https://jobhub.pentarixlabs.com` (2026-12-25 deploy, `f9668d6`). All three endpoints are read-only: they take no lock, never expire a request and change nothing. Examples use synthetic values.
 
 All require `Authorization: Bearer <accessToken>` with the `CUSTOMER` role. Without a token: 401. With another role: 403.
 

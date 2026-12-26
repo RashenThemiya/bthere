@@ -530,6 +530,9 @@ class JobhubApplicationTests {
     @MockitoBean
     private com.jobhub.repository.support.LegalDocumentRepository legalDocumentRepository;
 
+    @MockitoBean
+    private com.jobhub.repository.support.LegalAcceptanceRepository legalAcceptanceRepository;
+
     @Test
     void contextLoads() {
     }
