@@ -175,6 +175,37 @@ class PhoneAuthenticationIntegrationTest {
         assertThat(response.user().roles()).contains("CUSTOMER"); assertThat(users.findById(response.user().id()).orElseThrow().isProviderOnboardingRequired()).isFalse();
     }
 
+    @Test void existingCustomerReceivesProviderOtpAndGainsProviderRoleOnSameAccount() {
+        auth.requestOtp(new OtpRequest(phone,RegistrationType.CUSTOMER),ip);
+        var customer=auth.verifyOtp(new OtpVerifyRequest(phone,code(),RegistrationType.CUSTOMER),http);
+        clearInvocations(sms);
+        auth.requestOtp(new OtpRequest(phone,RegistrationType.SERVICE_PROVIDER),ip);
+        var provider=auth.verifyOtp(new OtpVerifyRequest(phone,code(),RegistrationType.SERVICE_PROVIDER),http);
+        assertThat(provider.user().id()).isEqualTo(customer.user().id());
+        assertThat(userRoles.findActiveRoleNamesByUserId(customer.user().id())).containsExactly("CUSTOMER","SERVICE_PROVIDER");
+        assertThat(users.findById(customer.user().id()).orElseThrow().isProviderOnboardingRequired()).isTrue();
+    }
+
+    @Test void existingProviderCanAlsoUseTheCustomerAppWithoutRestartingOnboarding() {
+        var registered=signup();
+        clearInvocations(sms);
+        auth.requestOtp(new OtpRequest(phone,RegistrationType.CUSTOMER),ip);
+        var customer=auth.verifyOtp(new OtpVerifyRequest(phone,code(),RegistrationType.CUSTOMER),http);
+        assertThat(customer.user().id()).isEqualTo(registered.user().id());
+        assertThat(userRoles.findActiveRoleNamesByUserId(customer.user().id())).containsExactly("CUSTOMER","SERVICE_PROVIDER");
+    }
+
+    @Test void administrativeAccountsStillReceiveNoProviderOtp() {
+        auth.requestOtp(new OtpRequest(phone,RegistrationType.CUSTOMER),ip);
+        var signup=auth.verifyOtp(new OtpVerifyRequest(phone,code(),RegistrationType.CUSTOMER),http);
+        var admin=roles.findByName("SUPER_ADMIN").orElseGet(() -> { var role=new Role(); role.setName("SUPER_ADMIN"); role.setStatus("ACTIVE"); return roles.saveAndFlush(role); });
+        var link=new com.jobhub.entity.access.UserRole(); link.setUserId(signup.user().id()); link.setRoleId(admin.getRoleId()); userRoles.saveAndFlush(link);
+        clearInvocations(sms);
+        auth.requestOtp(new OtpRequest(phone,RegistrationType.SERVICE_PROVIDER),ip);
+        verify(sms,never()).sendOtp(any(),any(),anyLong());
+        assertThat(userRoles.findActiveRoleNamesByUserId(signup.user().id())).doesNotContain("SERVICE_PROVIDER");
+    }
+
     @Test void customerCanRegisterSetPasswordLoginAndRecoverWithoutBecomingAProvider() {
         auth.requestOtp(new OtpRequest(phone,RegistrationType.CUSTOMER),ip);
         var signup=auth.verifyOtp(new OtpVerifyRequest(phone,code(),RegistrationType.CUSTOMER),http);

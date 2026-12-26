@@ -109,7 +109,7 @@ public class AuthenticationService {
         boolean registration = existingUser == null;
 
         boolean eligible = registration || ("ACTIVE".equals(existingUser.getStatus())
-                && hasAccountType(existingUser, request.accountType()));
+                && (hasAccountType(existingUser, request.accountType()) || canAddAccountType(existingUser)));
 
         if (!eligible) {
             return acceptedOtpResponse();
@@ -530,9 +530,17 @@ public class AuthenticationService {
             throw new UnauthorizedException("User account is not active");
         }
         if (!hasAccountType(user, accountType)) {
-            throw new UnauthorizedException(
-                    "Phone OTP login is not available for administrative accounts"
-            );
+            if (!canAddAccountType(user)) {
+                throw new UnauthorizedException(
+                        "Phone OTP login is not available for administrative accounts"
+                );
+            }
+            // The verified OTP proves phone ownership: a Customer may become a Provider (and vice versa) on the same account.
+            addRole(user, accountType.name());
+            if (accountType == com.jobhub.dto.auth.RegistrationType.SERVICE_PROVIDER) {
+                user.setProviderOnboardingRequired(true);
+                userRepository.save(user);
+            }
         }
         if (!user.isPhoneVerified()) {
             user.setPhoneVerified(true);
@@ -552,6 +560,20 @@ public class AuthenticationService {
     ) {
         return userRoleRepository.findActiveRoleNamesByUserId(user.getUserId())
                 .contains(accountType.name());
+    }
+
+    /** Only Customer/Provider accounts may gain the other app role; administrative accounts never can. */
+    private boolean canAddAccountType(User user) {
+        return isSocialLoginUser(user);
+    }
+
+    private void addRole(User user, String roleName) {
+        Role role = roleRepository.findByName(roleName).orElseGet(() -> createRole(roleName));
+        if (userRoleRepository.existsByUserIdAndRoleId(user.getUserId(), role.getRoleId())) return;
+        UserRole userRole = new UserRole();
+        userRole.setUserId(user.getUserId());
+        userRole.setRoleId(role.getRoleId());
+        userRoleRepository.save(userRole);
     }
 
     private void ensurePhoneProvider(User user, String phoneNumber) {

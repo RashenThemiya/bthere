@@ -71,7 +71,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(principal, null, authorities);
                 SecurityContextHolder.getContext().setAuthentication(authentication);
-                if(user.isProviderOnboardingRequired() && roles.contains("SERVICE_PROVIDER") && !onboardingAllowed(request,user)) {
+                if(user.isProviderOnboardingRequired() && roles.contains("SERVICE_PROVIDER") && !onboardingAllowed(request,user,roles)) {
                     response.setStatus(403); response.setContentType("application/problem+json");
                     response.getWriter().write("{\"type\":\"about:blank\",\"title\":\"Provider onboarding required\",\"status\":403,\"code\":\"PROVIDER_ONBOARDING_REQUIRED\",\"detail\":\"Complete phone verification, password setup and Provider profile before using Provider services\"}");
                     return;
@@ -84,8 +84,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private boolean onboardingAllowed(HttpServletRequest request,User user) {
+    private boolean onboardingAllowed(HttpServletRequest request,User user,List<String> roles) {
         String path=request.getRequestURI(),method=request.getMethod();
+        // A Customer who is onboarding as a Provider keeps full Customer access; only Provider routes wait for onboarding.
+        if(roles.contains("CUSTOMER")
+                && !path.startsWith("/api/v1/providers/") && !path.startsWith("/api/v2/providers/")
+                && !path.startsWith("/ws/providers/") && !path.startsWith("/api/v1/provider-types/")) return true;
         if(path.startsWith("/api/v1/auth/") || path.equals("/api/v1/providers/me/auth-onboarding")
                 || path.startsWith("/api/v1/providers/me/contacts") || path.startsWith("/api/v1/me/")) return true;
         if(path.equals("/api/v1/markets") && method.equals("GET")) return true;

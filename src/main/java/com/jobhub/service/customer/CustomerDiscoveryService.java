@@ -161,6 +161,8 @@ public class CustomerDiscoveryService {
             var attributes = providerSearchFields.attributes(assignment, publicFields);
             if (!providerSearchFields.matches(attributes, request.providerFilters())) continue;
             var provider = providers.findById(assignment.getServiceProviderId()).orElseThrow();
+            // A person holding both roles is never matched with their own booking.
+            if (userId != null && userId.equals(provider.getUserId())) continue;
             if ("ONLINE".equals(mode)) {
                 int remaining = availability.remaining(assignment, option, null, null, start, end, false);
                 if (remaining > 0) candidates.add(candidate(provider, assignment, option, null, null, null, remaining, spoken, attributes, mapMarker));

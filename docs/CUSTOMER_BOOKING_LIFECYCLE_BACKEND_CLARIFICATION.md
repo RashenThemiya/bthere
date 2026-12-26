@@ -1,371 +1,330 @@
-# Customer booking lifecycle: backend clarification
+# Booking lifecycle: what the customer app should do
 
-Date: 2026-12-22. Source revision: `fdae442` (master).
+Written for the customer app developer. You don't need to know how the backend works inside: each section says
+what happens and what the app should do. Updated 2026-12-22.
 
-How sure each finding is:
+**How sure each answer is**
 
-- **[DOC]**: written in an existing API doc.
-- **[SRC]**: confirmed by reading the backend source (file and line given).
-- **[TEST]**: covered by an existing unit test.
-- **[STAGING]**: seen on staging. **Nothing in this report is [STAGING]** (see Part 1).
-
-Paths below are relative to `src/main/java/com/jobhub/`.
+| Tag | Meaning |
+| --- | --- |
+| ✅ Code | I read the backend code, and it does this. |
+| 🧪 Test | An automated backend test checks this. |
+| 📄 Doc | It's written in an existing API doc, but I didn't re-check the code. |
+| ❓ Unknown | Not confirmed yet. Don't rely on it. |
+| 🌐 Staging | Checked on the live staging server. **Nothing is checked on staging yet** (see Part 1). |
 
 ---
 
-## Part 1: Staging verification of the startup read APIs
+## Part 1: The three new startup APIs on staging
 
-### 1.1 Deployment status: NOT DEPLOYED
+**Short answer: live on staging and tested with a test customer. You can start integrating. Note the 3 differences
+listed below.**
 
-The evidence is the public GitHub Actions API for `RashenThemiya/bthere`.
+- `GET /customers/me/booking-requests/active`
+- `GET /customers/me/booking-requests/batch`
+- `GET /customers/me/home/service-preview`
 
-| Commit | Workflow "Build and deploy staging to ECS" | Date (UTC) |
+**Deployment proof** (AWS ECS, read-only, 2026-12-22):
+
+| Check | Result |
+| --- | --- |
+| Cluster / service | `bthere-staging-cluster` / `bthere-staging-app` (ap-south-1) |
+| Task definition | `bthere-staging-app:24` |
+| Running image | `bthere-staging-backend:0b2b6476f8836d41100e26fb2d38721750530eee` |
+| Rollout | `COMPLETED`, 1 of 1 tasks running, updated 15:44 (+05:30) |
+
+`0b2b647` contains `fdae442`, which has the three APIs, plus the two commits before it that had been blocked.
+
+**History**
+
+- The deploys of `fdae442` and the two commits before it failed because a backend test broke.
+- `0b2b647` fixed that test. The full suite passes locally: 1069 tests, 0 failures, 2 skipped.
+
+### Staging test results (2026-12-22, 🌐 Staging)
+
+Test account: a new synthetic customer, user id 5 (`@carehub.example`), with a test profile. It has **no bookings**.
+Only GET calls were made to the three APIs. Staging has no other customers.
+
+**`GET /booking-requests/active`**
+
+| Call | Code | Result |
 | --- | --- | --- |
-| `fdae442` fix (adds the 3 endpoints) | **failure** at step `mvn -B test`; the AWS, ECR and ECS steps were skipped | 2026-12-21 21:38 |
-| `5e5e693` schema drift repair | **failure** | 2026-12-18 |
-| `8cf685b` chat presence | **failure** | 2026-12-17 |
-| `80abfe4` transactional notifications | **success** (last good deploy) | 2026-12-16 |
+| no params | 200 | `{"items":[],"nextCursor":null,"eventCursor":0,"serverTime":"2026-12-22T10:44:43.038Z"}` |
+| `limit=1` | 200 | same shape |
+| `limit=0` / `limit=101` | 400 | `"limit must be between 1 and 100"` (problem+json) |
+| `cursor=garbage!!` | 400 | `"Invalid cursor"` |
+| no token | 401 | |
+| admin token | 403 | |
 
-The "Build and publish Docker image" workflow for `fdae442` also failed.
+**`GET /booking-requests/batch`**
 
-**So staging most likely still runs `80abfe4`.** It has neither the three startup endpoints nor the chat presence
-and schema repair changes. I could not confirm the running task definition directly, for three reasons:
-
-- AWS CLI has no credentials on this machine (`NoCredentials`), and the AWS MCP server timed out.
-- `gh` is not installed. The CI job logs need authentication, so I can't see which test failed in CI.
-- `/actuator/info` on `staging-api.bthere.site` needs authentication (401).
-
-**Why it failed:** running the suite locally reproduced the CI failure. Twenty tests in `JobhubApplicationTests` errored because the Spring
-context could not start. Two beans added in recent commits were never given mocks in that test:
-
-- `ChatPresenceRepository`, added in `8cf685b`
-- `UpdateModeSchemaRepair`, added in `5e5e693`; it needs a `JdbcTemplate`, which the test context does not have
-
-The fix adds both as mocks in the test only. With it, the full suite passes: 1069 run, 0 failures, 2 skipped. The
-fix is not committed yet.
-
-### 1.2 Endpoint checks on staging: BLOCKED
-
-- Without a token, all three paths return **401**. That says nothing about deployment, because security rejects any
-  unauthenticated `/customers/me/**` request.
-- I had no customer token to test with. The synthetic customers 49/50 had their passwords only in an earlier
-  session's scratchpad, which no longer exists. Resetting a password through the admin API would change the
-  database, which this task does not allow.
-- Testing would be pointless anyway until a build that contains the endpoints is deployed.
-
-These items are therefore **not verified**:
-
-- real HTTP codes and responses
-- cursor pagination
-- `eventCursor` taken before the rows are read
-- `notFound` for another customer's IDs
-- home preview order and eligibility states
-- comparison with `docs/CUSTOMER_STARTUP_READ_APIS.md`
-
-What *is* verified locally:
-
-- **[TEST]** `BookingRequestServiceTest` and `HomePreviewServiceTest` (added in `fdae442`).
-- **[SRC]** The routes exist at `controller/customer/CustomerBookingRequestController.java:23,26`. `/active` and
-  `/batch` are declared before `/{id}`, so they are not treated as an ID.
-
-To unblock:
-
-1. Fix the failing test and get a green deploy.
-2. Create a fresh test customer with the admin API, after approval.
-3. Run the checks in §1.2.
-
----
-
-## Part 2: Booking lifecycle (13 sections)
-
-### 1. Booking creation idempotency and key retention
-
-- **[SRC]** `POST /customers/me/booking-requests` requires an `Idempotency-Key` header of 1–100 characters; otherwise
-  400 (`BookingRequestService.java:244`).
-- **[SRC]** All creates for one customer run one at a time: the user row is locked with `users.lockById` before the
-  key is looked up (`:246`). Two concurrent retries with the same key cannot both insert.
-- **[SRC]** The database has the unique constraint `uk_booking_request_key (user_id, idempotency_key)`
-  (`entity/job/BookingRequest.java:13`).
-- **[SRC]** What a replay returns:
-  - Same key, same body: **201 with the original request View**, not a new request. The body fingerprint is the
-    SHA-256 of the payload plus any retry, extra or extension markers.
-  - Same key, different body: **409** "Idempotency key was used with different inputs".
-- **[SRC]** Retention: **keys are kept forever.** No job deletes them, so a key is never reused by the server. The
-  app must create a new UUID for each new booking attempt and reuse it only to retry that same attempt.
-- **[SRC]** A second active request for the same option returns 409 "Resolve or cancel the existing active request…".
-  The statuses checked are MATCHING, AWAITING_CUSTOMER_CONFIRMATION, PAYMENT_PENDING and PAYMENT_RECONCILIATION
-  (`:254`).
-  - **Gap:** `PAYMENT_REVIEW` is not in that list, so a customer can open a new request while an older one is in
-    payment review.
-- `/retry` and `/bookings/{jobId}/extensions` use the same mechanism. For extensions, a replay must also match
-  `extendsJobId` (`:156`).
-
-### 2. Duplicate submission of cancellation, completion and rating
-
-| Action | Repeated after success | Concurrent duplicate | Source |
-| --- | --- | --- | --- |
-| Booking-request cancel `POST /booking-requests/{id}/cancel` | 200, same CANCELLED View | Serialized by a row lock on the request (`lockById`). The second call sees CANCELLED and returns it. | `BookingRequestService.java:850-857`, `:1151` |
-| Paid booking cancel `POST /bookings/{jobId}/cancel` | 200, the **stored** cancellation receipt (no second refund) | Serialized by `lockByJobId`. Unique `uk_job_cancellation_job (job_id)` is a second guard. | `BookingCancellationService.java:75-90`, `entity/job/JobCancellation.java:10` |
-| Completion `POST /bookings/{jobId}/confirm-completion` | 200 `{"successful":true,"status":"COMPLETED"}` | Serialized by a lock on the request and the job. Settlement is called again on replay, see note. | `BookingRequestService.java:1028-1047` |
-| Rating `POST /bookings/{jobId}/ratings` | **409** "You have already rated this provider for this booking". **Not a replay.** | The check is not under a lock. Two at once: the loser hits `uk_rating_job_provider` and gets **409 "Record conflict"**. | `service/customer/RatingService.java:64`, `entity/job/Rating.java:13` |
-
-Notes:
-
-- When completion is replayed, `settleRequest` runs again (`:1033`). The wallet settlement must therefore be
-  idempotent itself. I did not trace `settleRequestWalletBooking` or `settleCardBooking` in this pass.
-  **Action:** confirm, or add a test.
-- The rating replay is **not** idempotent in the way the other three are. After a lost response the client gets 409.
-  It must then read `GET /bookings/{jobId}/ratings` to recover the rating.
-
-### 3. Genie staging configuration
-
-- **[SRC]** Genie is off unless both are set: `BOOKING_GENIE_ENABLED=true` and `GENIE` selected in admin payment
-  settings. The default is a sandbox at `api.uat.geniebiz.lk`; see `application.properties:84-89`.
-- **[SRC]** In Terraform, `enable_genie_payments` defaults to **false** (`infrastructure/variables.tf:70`). When it is
-  true, Terraform injects `BOOKING_GENIE_API_KEY` from the app secret (`infrastructure/compute.tf:160-172`).
-- Not verifiable here: whether the live staging task definition has Genie on, and whether the secret holds the key.
-  Staging task definitions are changed with the admin CLI rather than Terraform, and there is no AWS access now.
-- **Readiness: unknown.** Check this first once AWS access is back.
-
-### 4. Hosted checkout and saved-card payment attempts **[DOC]** `docs/GENIE_PAYMENTS_API.md`
-
-**Hosted checkout**
-
-1. `POST /confirm` returns a Checkout with `launchMode` REDIRECT.
-2. Calling `/confirm` again while the payment is PAYMENT_PENDING returns the **same** `actionUrl`.
-3. Each new attempt after a failure creates a new Genie transaction.
-4. An unpaid link expires after 15 minutes. The request then moves to PAYMENT_RECONCILIATION.
-
-**Saved card**
-
-- `confirm-saved-card` returns `launchMode` NONE when the card was charged directly, or REDIRECT when the bank
-  needs OTP.
-- Calling it again while pending returns the same Checkout and never charges twice.
-- If the charge call itself fails, the request stays PAYMENT_PENDING until the webhook, a refresh or reconciliation
-  settles it.
-
-**What decides "paid" [SRC]**
-
-- Only the server's own read of Genie (`genieNotification`, `BookingRequestService.java:875`) decides.
-- The return page does not mean the payment succeeded.
-
-### 5. LKR 1 card verification and reversal
-
-- **[DOC]** When a card is saved, Genie's page shows LKR 1.00, Genie's minimum.
-- Whether Genie keeps or reverses that LKR 1 is **not confirmed**. The doc says so explicitly.
-- The backend does not create or reverse it. Treat it as an open question for Genie.
-
-### 6. Provider decline, timeout and expiry reasons
-
-**[SRC] Offer statuses:** `PENDING`, `ACCEPTED`, `DECLINED`, `EXPIRED`, `CANCELLED`.
-
-**[SRC] Customer event types:** `OFFER_ACCEPTED`, `OFFER_DECLINED`, `OFFER_EXPIRED` (provider-side),
-`BOOKING_UNMATCHED`, `BOOKING_EXPIRED`, `BOOKING_CANCELLED`, `BOOKING_AUTO_CANCELLED`.
-
-**[SRC] `outcomeReason` values written:**
-
-| `outcomeReason` | When |
-| --- | --- |
-| `CUSTOMER_CANCELLED` | the customer cancelled |
-| `PROVIDER_CANCELLED` | the provider cancelled an unpaid accepted request |
-| `CONFIRMATION_TIMEOUT` | the customer did not pay in time; set automatically on EXPIRED |
-| `SYSTEM_AUTO_CANCELLED` | the booking was cancelled automatically |
-| `PARENT_BOOKING_CANCELLED` | an extension whose booking was cancelled |
-
-**How each outcome shows up**
-
-- **No provider accepted before `expiresAt`:** status `UNMATCHED` (`:1088`). No `outcomeReason` is set.
-- **A provider declined:** it does **not** end the request. Dispatch moves on to the next providers.
-- **Gap:** there is no reason value that tells "nobody answered" apart from "everyone declined". Both end as
-  `UNMATCHED`.
-
-### 7. Payment deadline extensions and server time
-
-- **[SRC]** A provider may extend the payment deadline only in these conditions (`:796-809`):
-  - the request is unpaid and its window has not expired
-  - the new deadline is after the current one
-  - it is no later than `paymentDeadlineLimit`
-  - it is before the service start
-- **[SRC]** Sending the current deadline again returns the View unchanged. The customer gets a
-  `PAYMENT_DEADLINE_EXTENDED` event whose expiry is the new deadline.
-- **[SRC]** After the first payment failure, the retry window is max(current deadline, now + 30 min), capped at
-  service start, and it opens only once (`:816-829`). The setting is `booking.payment.retry-window-minutes`, default
-  30. The provider extension limit is `booking.payment.provider-extension-minutes`, default 300.
-- **Server time:**
-  - `serverTime` is returned **only** by the new `/active`, `/batch`, home preview and wallet activity responses,
-    and by push data.
-  - The request View and `/payment-window` **do not** return it.
-  - The app should work out its clock offset from the `serverTime` it has and treat `confirmationExpiresAt` (UTC)
-    as the authority.
-- **[SRC] Warning:** `GET /payment-window` is `@Transactional` and calls `tick()` (`:777-779`). That GET can move
-  an overdue request to `EXPIRED` or `UNMATCHED`. It is still the correct authoritative read.
-
-### 8. Customer cancellation eligibility and the TIME_BASED policy
-
-**[SRC] Rules in `BookingCancellationService.java:225-256`**
-
-- Paid cancellation needs:
-  - request status and job status both `CONFIRMED`
-  - payment `CARD`+`PAID` or `WALLET`+`RESERVED`
-- Otherwise 409 "Only a paid booking that has not started can be cancelled".
-- These are refused:
-
-| Case | Result | `code` |
+| Call | Code | Result |
 | --- | --- | --- |
-| An extension | 409 | `EXTENSION_NOT_CANCELLABLE` |
-| TIME_BASED, at or after the booked start (on when `booking.cancellation.customer-blocked-after-start=true`, the default) | 409 | `CANCELLATION_CLOSED_AFTER_START` |
-| No refund policy | 409 "contact support" | |
-| `expectedRefundAmount` sent and different from the current quote | 409 "The refund amount changed to X" | |
+| `ids=1,2,999999` | 200 | `{"items":[],"notFound":[1,2,999999],"eventCursor":0,"serverTime":"…"}` |
+| `ids=1&ids=2` (repeated) | 200 | `notFound: [1,2]` |
+| 51 ids | 400 | `"At most 50 ids per request"` |
+| `ids=abc` | 400 | `"For input string: \"abc\""` |
+| no `ids` | 400 | ⚠️ plain Spring error, **not** problem+json |
 
-- Call `GET /bookings/{jobId}/cancellation-preview` first and send its `refundAmount` back as
-  `expectedRefundAmount`.
+**`GET /home/service-preview`**
 
-**[SRC] Unpaid requests**
-
-- Use `POST /booking-requests/{id}/cancel`.
-- It is allowed only in MATCHING, AWAITING_CUSTOMER_CONFIRMATION, UNMATCHED and EXPIRED.
-- PAYMENT_PENDING, RECONCILIATION, REVIEW and later return 409.
-
-### 9. Provider profile changes and active bookings
-
-- Not traced in depth.
-- **[SRC]** Ratings refresh the provider's aggregate (`RatingService.refreshProvider`).
-- **[SRC]** Suspension from cancellations sets the provider to `SUSPENDED`, which stops new offers.
-- I found no code that changes or cancels **existing confirmed** bookings when a provider's profile or approval
-  changes. The booking keeps `assignedServiceProviderId`.
-- **Unconfirmed:** whether name and photo in the booking views are read live or stored. They appear to be read live
-  from the provider row.
-
-### 10. Tracking, reassignment and team identity
-
-- **[SRC]** There is **no provider reassignment** for a confirmed booking. `reassign` appears only in registration
-  and no-show code.
-- When the provider cancels, the booking ends with a refund. It does not get a replacement provider.
-- Tracking starts at confirmation (`tracking.onConfirmed`). See `docs/LIVE_TRACKING_API.md`.
-- Bookings with several providers exist for ratings (`providerIds(job)`), but booking requests support **one
-  provider per request** (`:266`).
-
-### 11. Notifications and recovering missed events
-
-- **[SRC]** Every state change writes a `BookingDispatchEvent` in the **same transaction** (`event()`, `:1146`).
-- **[SRC]** `GET /booking-events?after=N` returns the next 100 events in ascending `eventId` (`:1080`). I found no
-  job that deletes booking dispatch events, so `after` stays valid.
-- Push (FCM) and WebSocket are hints only. The recovery path:
-  1. Read `/booking-events` from the last `eventId` you stored.
-  2. Then read `GET /booking-requests/{id}`, or `/batch`.
-- See `docs/NOTIFICATIONS_API.md`.
-
-### 12. Booking request status vs. job status
-
-| Request `status` | Job `jobStatus` | Notes |
+| Call | Code | Result |
 | --- | --- | --- |
-| MATCHING | (no job) | |
-| AWAITING_CUSTOMER_CONFIRMATION | created when the offer is accepted | unpaid |
-| PAYMENT_PENDING / PAYMENT_RECONCILIATION / PAYMENT_REVIEW | the job's payment states | |
-| CONFIRMED | CONFIRMED | set together in `confirmService` (`:840`) |
-| IN_PROGRESS, AWAITING_COMPLETION_CONFIRMATION | same | |
-| COMPLETED | COMPLETED | set together (`:1038`) |
-| CANCELLED | CANCELLED | set together in `stop()` (`:1143`) |
-| UNMATCHED, EXPIRED, PAYMENT_FAILED | job is CANCELLED, or there is no job | |
+| before the profile was completed | 404 | `"Customer profile has not been completed"` (same as `/services`) |
+| `marketId=1` (default, `limit=1`, `limit=10`) | 200 | 1 item: service 1 Caregiver + option 1 Hospital Caregiver, `access.status: ELIGIBLE`, `hasMore: false`, `serverTime` present |
+| `limit=11` | 400 | `"limit must be between 1 and 10"` |
+| no `marketId` | 400 | ⚠️ plain Spring error, **not** problem+json |
+| `marketId=9999` | **404** | `"Active market not found"`. ⚠️ The doc says 400. |
 
-The customer booking history, `GET /customers/me/bookings`, shows `jobStatus`. The request View shows the request
-status. Both are written in the same transaction.
+- The `service` and `option` objects in the preview are **exactly the same** as the ones from `/services` and
+  `/services/1/options` (compared field by field).
+- The staging catalog has only one service with one option, so ordering, the shared-option rule and
+  `hasMore: true` could not be seen on staging. They are covered by unit tests only.
 
-### 13. Settlement, compensation and refund reconciliation
+**Differences from `docs/CUSTOMER_STARTUP_READ_APIS.md`**
 
-- **[SRC]** On completion, `settleRequestWalletBooking` or `settleCardBooking` runs in the completion transaction.
-- **[SRC]** On paid cancellation, the refund is calculated by `wallets.refundCancelledRequestBooking`, and the
-  cancellation row stores the amounts and the `walletOperationId` (`BookingCancellationService.java:262-282`), all in
-  one transaction.
-- **[SRC]** Card refunds are ledger operations recorded against `refundDestination`. A Genie refund is a separate
-  Genie transaction that the webhook ignores, per **[DOC]**.
-- There is no automatic gateway refund call or reconciliation job for card refunds in this flow. **Treat it as
-  missing functionality.**
-- Penalties and compensation work as follows:
-  - A provider cancellation creates a `ProviderPenalty` (OUTSTANDING) and tries to collect it from the provider's
-    wallet.
-  - At the policy limit the provider is suspended, and a payment hold is applied.
-  - Full detail: `docs/CANCELLATION_REFUND_API.md` and `docs/REFUND_POLICY_API.md`.
+1. An unknown or inactive `marketId` returns **404 "Active market not found"**, not 400. The app should handle both.
+2. A missing `ids` or a missing `marketId` returns a plain Spring error body (`timestamp`, `status`, `error`,
+   `path`), not `application/problem+json`. The app should check the HTTP status, not the body shape.
+3. `ids=abc` returns a raw Java message as `detail`. Show your own text, not `detail`.
 
----
+**Not tested on staging** (needs bookings or a richer catalog, which this task did not create):
 
-## Part 3: Recovering from an interrupted operation
-
-Common facts **[SRC]**:
-
-- Each write runs in one `@Transactional` method.
-- The response is built inside that transaction and sent after it commits.
-- MySQL has no read replica and no read-routing in the configuration, so every GET after the commit sees the
-  committed row. Read-after-write holds across devices.
-- "Response lost" therefore always means the write **committed** or it **did not happen at all**. There is no
-  half-written state.
-
-### A. Paid booking cancellation
-
-| Question | Answer |
-| --- | --- |
-| Can the receipt GET return 404 while history shows CONFIRMED? | **No [SRC].** `request.status`, `job.jobStatus` and the `job_cancellation` row are written in one transaction (`cancelByCustomer` → `cancelConfirmed` → `stop` → `settle`). Either `GET /bookings/{jobId}/cancellation` returns the receipt and history shows CANCELLED, or the receipt is 404 and history shows CONFIRMED because nothing happened. |
-| Atomic | Yes, one transaction including the wallet refund operation. |
-| Unique constraint | `uk_job_cancellation_job (job_id)` |
-| Repeated POST | **200, the stored receipt**, found before any check runs (`:78-79`). No second refund. |
-| Recovery endpoint | `GET /customers/me/bookings/{jobId}/cancellation` |
-| Safe retry | Always safe to repeat the POST with the same body. |
-| Concurrent and cross-device | Serialized by `lockByJobId`. The loser gets the winner's receipt. If the provider cancelled first, the customer's POST returns the **provider's** receipt, `cancelledBy` PROVIDER. Show it rather than treating it as success. |
-
-### B. Completion confirmation
-
-| Question | Answer |
-| --- | --- |
-| Can history still return AWAITING_COMPLETION_CONFIRMATION after the commit? | **No [SRC].** Request and job are set to COMPLETED together with settlement (`:1038-1039`). |
-| Repeated POST | **200 `{"successful":true,"status":"COMPLETED"}`**. `settleRequest` runs again; it must be idempotent, which is unverified here (§2). |
-| Recovery endpoint | `GET /booking-requests/{id}` or history |
-| Safe retry | Yes |
-| Concurrent | Request and job are locked, so the second caller takes the replay branch. |
-
-### C. Rating submission
-
-| Question | Answer |
-| --- | --- |
-| Can the ratings GET temporarily return no rating after the commit? | **No [SRC].** `saveAndFlush` runs inside the committed transaction, and `GET /bookings/{jobId}/ratings` reads from the primary. |
-| Repeated POST | **409** "You have already rated this provider for this booking". **Not a replay.** |
-| Concurrent | One returns 201; the other returns 409, either the message above or "Record conflict" from the unique constraint. |
-| Recovery endpoint | `GET /customers/me/bookings/{jobId}/ratings`, where `rated: true` and `rating` are set |
-| Safe retry | Retrying is safe because no duplicate is possible. **Treat a 409 on retry as "probably succeeded" and confirm with the GET.** |
-| Moderation | A rating an admin hides is still returned to its author in this GET. |
-
-### D. Booking request cancellation
-
-| Question | Answer |
-| --- | --- |
-| Can the request view remain cancellable after the commit? | **Status: no**, it is CANCELLED right after the commit. **However, `GET /payment-window` returns `canCancel: true` for status CANCELLED [SRC]** (`:783`, the list includes "CANCELLED"). This is deliberate: a repeated cancel is a harmless 200. The app must hide the Cancel button when `status == CANCELLED`, not only when `canCancel` is false. |
-| Repeated POST | **200, the same CANCELLED View** (`:852`) |
-| Atomic | Yes. Status, offers set to CANCELLED, job set to CANCELLED and events are written in one transaction. |
-| Recovery endpoint | `GET /booking-requests/{id}` or `/batch` |
-| Safe retry | Yes |
-| Concurrent | Row lock. If the provider accepted and the customer **paid** in between, the cancel returns 409 and the booking must go through paid cancellation (A). |
+- paging over several pages
+- `eventCursor` above 0
+- an event arriving while paging
+- `items` holding real requests
+- another customer's real request IDs in `notFound` (only IDs that don't exist were tested)
+- ordering, the shared option, `hasMore: true`
+- `NEEDS_DETAILS`, `PENDING_REVIEW`, `REJECTED`, `RESTRICTED`
 
 ---
 
-## Recommended frontend handling (summary)
+## Part 2: Rules that apply everywhere
 
-1. **New booking:** create a UUID `Idempotency-Key` for each attempt and keep it until a terminal response arrives.
-   Reuse it only with the identical body.
-2. **Lost response on any write:** retry the same call once. If the result is ambiguous, read the recovery
-   endpoint. For ratings, a 409 means "check the GET".
-3. **Hide Cancel when `status` is CANCELLED,** whatever `canCancel` says.
-4. **Before paying or cancelling:** read `/payment-window` or the preview. Send `expectedRefundAmount`. Treat
-   `CANCELLATION_CLOSED_AFTER_START` and `EXTENSION_NOT_CANCELLABLE` as final.
-5. **Events:** store the last `eventId`, catch up with `/booking-events?after=`, and re-read the affected request.
+1. **"Lost response" never means "half done".** Every save on the server either completes fully or does not
+   happen at all (✅ Code). If the app times out, the server either did the whole thing or nothing.
+2. **Reads are always up to date.** Once a save has finished, any GET from any phone sees it (✅ Code: there is
+   one database and no delayed copies).
+3. **So after a timeout:** retry the same call once. If you're still unsure, read the "check" endpoint listed for
+   that action below.
+4. **Push and WebSocket messages are hints, not the truth.** When one arrives, re-read the booking.
+5. **Errors** come as JSON (`application/problem+json`):
+   - `status`: the HTTP status
+   - `detail`: a readable message
+   - `code`: present on some errors; listed below where it matters
 
-## Open items and missing functionality
+---
 
-- **Staging deploy is broken by a failing test.** The three startup endpoints are not live.
-- No staging verification has been done.
-- Genie enablement on the live staging task is unknown.
-- LKR 1 verification: whether Genie keeps or reverses it is unknown.
-- Completion settlement on replay: idempotency is not confirmed.
-- `PAYMENT_REVIEW` does not block a new request for the same option.
-- There is no reason that tells "everyone declined" apart from "no answer".
-- There is no automatic gateway refund for card cancellations.
-- There is no provider reassignment.
-- The request View and `/payment-window` return no `serverTime`.
+## Part 3: Each action, step by step
+
+### 3.1 Creating a booking request
+
+`POST /customers/me/booking-requests` with header `Idempotency-Key: <uuid>`
+
+- **The key is required.** Use 1–100 characters; a UUID is best. Without it you get **400**.
+- **Make one new UUID per booking attempt.** Keep it until you get a real answer.
+- **Timeout?** Send the **same body with the same key** again. You get **201 with the same request**; no second
+  booking is created (✅ Code).
+- **Same key, different body:** **409** "Idempotency key was used with different inputs". Never reuse a key for a
+  different booking.
+- The server keeps keys forever, so an old key will never create a new booking.
+- **409 "Resolve or cancel the existing active request…"** means the customer already has an open request for this
+  service option. Show that request instead.
+- Two taps at the same moment are safe; the server handles them one at a time.
+
+### 3.2 Cancelling a request that isn't paid yet
+
+`POST /customers/me/booking-requests/{id}/cancel`
+
+- Allowed while the status is `MATCHING`, `AWAITING_CUSTOMER_CONFIRMATION`, `UNMATCHED` or `EXPIRED`.
+- **Calling it again** returns **200 with the same CANCELLED request** (✅ Code). Retrying is always safe.
+- Statuses `PAYMENT_PENDING`, `PAYMENT_RECONCILIATION`, `PAYMENT_REVIEW` and later return **409**. The customer
+  can't cancel here; a paid booking uses 3.3 instead.
+- **Check endpoint:** `GET /booking-requests/{id}`
+- ⚠️ **Important:** `GET /booking-requests/{id}/payment-window` still returns `canCancel: true` **after** the request
+  is CANCELLED. **Hide the Cancel button when `status` is `CANCELLED`, whatever `canCancel` says.**
+- If the provider accepted and the customer paid on another phone at the same moment, cancel returns 409. Re-read
+  the request: it is now a paid booking.
+
+### 3.3 Cancelling a paid booking
+
+1. `GET /customers/me/bookings/{jobId}/cancellation-preview` shows the refund amount.
+2. `POST /customers/me/bookings/{jobId}/cancel` with body
+   `{"reason":"...","note":"...","expectedRefundAmount": <refundAmount from preview>}`
+
+**Replies**
+
+| Reply | Meaning | What the app does |
+| --- | --- | --- |
+| 200 + receipt | Cancelled | Show the receipt |
+| 200 + receipt (on a retry) | It was already cancelled. You get the **same receipt** and **no second refund** (✅ Code). | Show the receipt |
+| 409 "The refund amount changed to X" | Time moved into a different refund tier | Show the new amount and ask again |
+| 409 `code: CANCELLATION_CLOSED_AFTER_START` | Time-based booking (like a caregiver) whose start time has passed | Remove the Cancel option. If the provider doesn't start, the server cancels with a full refund. |
+| 409 `code: EXTENSION_NOT_CANCELLABLE` | This is an extension | Remove the Cancel option |
+| 409 "Only a paid booking that has not started can be cancelled" | Not CONFIRMED and paid | Re-read the booking |
+| 409 "No refund policy is configured…" | Setup problem | Tell the customer to contact support |
+
+**After a timeout:** call `GET /customers/me/bookings/{jobId}/cancellation`.
+
+- If it returns a receipt, the booking is cancelled. Booking history will also say CANCELLED.
+- If it returns 404, nothing happened. History will still say CONFIRMED.
+
+You **can't** get a 404 receipt alongside a CANCELLED history, or a receipt alongside a CONFIRMED history: both are
+saved together (✅ Code).
+
+**If the provider cancelled first**, the customer's cancel returns the **provider's** receipt, with
+`cancelledBy: PROVIDER`. Show it as "the provider cancelled", not "you cancelled".
+
+### 3.4 Confirming completion
+
+`POST /customers/me/bookings/{jobId}/confirm-completion`
+
+- Works only when the provider has asked for completion, that is when the status is
+  `AWAITING_COMPLETION_CONFIRMATION`. Otherwise **409**.
+- **Calling it again** returns **200 `{"successful":true,"status":"COMPLETED"}`** (✅ Code). Safe to retry.
+- After it succeeds, history can never show `AWAITING_COMPLETION_CONFIRMATION` again (✅ Code).
+- **Check endpoint:** `GET /booking-requests/{id}` or booking history.
+- ❓ Backend still to check: a repeated confirm runs the payment settlement step again. It should be harmless, but
+  I haven't confirmed it yet.
+
+### 3.5 Rating a provider
+
+`POST /customers/me/bookings/{jobId}/ratings`, which returns **201** on success.
+
+- ⚠️ **This one behaves differently.** Rating twice returns **409** "You have already rated this provider for this
+  booking", not the saved rating.
+- If two taps land at the same moment, one returns 201 and the other 409 "Record conflict".
+- **After a timeout:** retry once. **A 409 means it was probably saved.** Confirm with
+  `GET /customers/me/bookings/{jobId}/ratings` and look for `rated: true`.
+- The GET shows the rating straight away; there is no delay (✅ Code).
+- Only `COMPLETED` bookings can be rated; anything else returns 409.
+
+### 3.6 Paying
+
+**Card (Genie)** 📄 Doc: `docs/GENIE_PAYMENTS_API.md`
+
+1. `POST /booking-requests/{id}/confirm` returns `actionUrl`. Open it in a web view.
+2. When the web view reaches `returnUrl`, close it. **This does not mean the payment worked.**
+3. `POST /booking-requests/{id}/payment/refresh` reads the result:
+   - `CONFIRMED`: paid.
+   - `AWAITING_CUSTOMER_CONFIRMATION` with `paymentStatus: FAILED`: the customer can try again.
+4. Calling `/confirm` again while the payment is pending returns the **same** link, so there's no double charge.
+
+**Saved card:** `POST /booking-requests/{id}/confirm-saved-card` returns one of:
+
+- `launchMode: NONE`: already charged; check `status`.
+- `launchMode: REDIRECT`: open `actionUrl` (bank OTP), then call refresh.
+
+**Other rules**
+
+- An unpaid Genie link expires after **15 minutes**.
+- After the **first failed payment**, the customer gets **30 minutes** to try again. The provider can extend the
+  deadline, up to 5 hours past the original deadline and never past the booking start.
+- ❓ **Saving a card** shows a **LKR 1.00** charge on Genie's page. We don't yet know whether Genie gives it back.
+- ⚠️ **Staging uses LIVE Genie, not the sandbox** (checked in AWS): `BOOKING_GENIE_ENABLED=true`, `BOOKING_GENIE_SANDBOX=false`, and the API key is set. **A card payment on staging charges a real card with real money.** Don't test card payments on staging until the backend team says so.
+
+### 3.7 Deadlines and the clock
+
+- Use `confirmationExpiresAt` from the request (UTC) as the payment deadline.
+- `serverTime` is returned by the new startup APIs, home preview and push data. Use it to work out how far the
+  phone clock is off.
+- The normal request view and `/payment-window` **don't** return `serverTime` yet.
+- `GET /payment-window` is the most accurate check. Note that opening it can also move an overdue request to
+  `EXPIRED` or `UNMATCHED` on the spot. That is expected.
+
+---
+
+## Part 4: Status values
+
+**Request `status`**, shown in the request view:
+
+| Status | Meaning for the customer |
+| --- | --- |
+| `MATCHING` | Looking for a provider |
+| `AWAITING_CUSTOMER_CONFIRMATION` | A provider accepted; the customer must pay before the deadline |
+| `PAYMENT_PENDING` | Payment started; waiting for the result |
+| `PAYMENT_RECONCILIATION` | The result is taking long; the server is checking |
+| `PAYMENT_REVIEW` | Payment needs a manual check |
+| `CONFIRMED` | Paid and booked |
+| `IN_PROGRESS` | Service started |
+| `AWAITING_COMPLETION_CONFIRMATION` | The provider says it's finished; the customer should confirm |
+| `NO_SHOW_REVIEW` | A no-show claim is being reviewed |
+| `COMPLETED` | Done |
+| `CANCELLED` | Cancelled (see `outcomeReason`) |
+| `UNMATCHED` | No provider accepted in time |
+| `EXPIRED` | The customer didn't pay in time |
+| `PAYMENT_FAILED` | Payment failed for good |
+
+**`outcomeReason`**, which explains how a request ended:
+
+| Value | Meaning |
+| --- | --- |
+| `CUSTOMER_CANCELLED` | The customer cancelled |
+| `PROVIDER_CANCELLED` | The provider cancelled |
+| `CONFIRMATION_TIMEOUT` | The customer didn't pay in time |
+| `SYSTEM_AUTO_CANCELLED` | Cancelled automatically, for example because the provider never started |
+| `PARENT_BOOKING_CANCELLED` | An extension whose main booking was cancelled |
+
+- When a provider declines, the request doesn't end; the server just tries the next provider.
+- If nobody accepts, the status becomes `UNMATCHED`. The app **can't** tell "everyone said no" apart from "nobody
+  answered".
+
+**Booking history** (`GET /customers/me/bookings`) shows the booking's own status. It is saved together with the
+request status, so the two always match after any action.
+
+---
+
+## Part 5: Missed notifications
+
+1. Store the highest `eventId` you've handled.
+2. On app open or reconnect, call `GET /customers/me/booking-events?after=<eventId>`. It returns up to 100 events,
+   oldest first. Repeat until it returns an empty list.
+3. For each event, re-read the booking it refers to. Handling the same event twice is fine.
+4. Events are saved together with the change they describe and aren't deleted, so none can be missed (✅ Code).
+
+---
+
+## Part 6: Other questions you asked
+
+- **Provider changes their profile during a booking:** the booking keeps the same provider. Nothing cancels or
+  changes an existing booking.
+- **Provider replacement:** **not supported.** If the provider cancels, the booking ends with a refund; it doesn't
+  get a new provider. There is one provider per request.
+- **Tracking:** starts once the booking is CONFIRMED. See `docs/LIVE_TRACKING_API.md`.
+- **Refunds:** paid cancellations put the refund into the customer's wallet or ledger. An automatic refund back to
+  the card through Genie is **not built yet**.
+
+---
+
+## Part 7: Not done yet
+
+| Item | Status |
+| --- | --- |
+| Startup APIs live on staging | ✅ Deployed (`0b2b647`, task definition 24) |
+| Staging tests of the 3 APIs | ✅ Done with a customer that has no bookings; 3 small differences (Part 1) |
+| Genie on staging | ⚠️ ON and in **live** mode, not the sandbox |
+| LKR 1 card check refunded? | ❓ Ask Genie |
+| `serverTime` on request view and payment-window | Not built |
+| "All declined" vs "no answer" reason | Not built |
+| Automatic refund to card | Not built |
+| Provider replacement | Not built |
+| An open request in `PAYMENT_REVIEW` doesn't block a new request for the same option | Backend gap |
+
+---
+
+## Appendix: Code references (for backend devs)
+
+Paths are under `src/main/java/com/jobhub/`.
+
+| Topic | Code |
+| --- | --- |
+| Booking request create and idempotency | `service/customer/BookingRequestService.java:242-325`; unique key `uk_booking_request_key` in `entity/job/BookingRequest.java:13` |
+| Unpaid cancel | `BookingRequestService.java:850-857` |
+| `canCancel` on CANCELLED | `BookingRequestService.java:783` |
+| Payment window, which also expires overdue requests | `BookingRequestService.java:777-785` |
+| Completion | `BookingRequestService.java:1028-1047` |
+| Events feed | `BookingRequestService.java:1080`, `:1146` |
+| Paid cancel | `service/customer/BookingCancellationService.java:75-90`, `:225-282`; unique key `uk_job_cancellation_job` |
+| Rating | `service/customer/RatingService.java:51-79`; unique key `uk_rating_job_provider` |
+| Genie config | `application.properties:84-89`; `infrastructure/compute.tf:160-172`; `variables.tf:70` |
