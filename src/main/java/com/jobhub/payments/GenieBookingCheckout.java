@@ -117,10 +117,13 @@ public class GenieBookingCheckout {
     /** Genie page that only stores a card (no charge). Genie requires an amount of at least LKR 0.30 even here. */
     public Checkout addCard(String genieCustomerId, String localId) { return addCard(genieCustomerId, localId, null); }
 
-    public Checkout addCard(String genieCustomerId, String localId, Long userId) {
+    public Checkout addCard(String genieCustomerId, String localId, Long userId) { return addCard(genieCustomerId, localId, userId, null); }
+
+    /** registrationId goes into the return link so the app can open that registration. */
+    public Checkout addCard(String genieCustomerId, String localId, Long userId, Long registrationId) {
         requireReady();
         var created = create(new CreateTransaction(ADD_CARD_CENTS, "LKR", localId, null,
-                redirect(PaymentReturnLinks.Flow.ADD_CARD, null, userId), webhookUrl,
+                redirect(PaymentReturnLinks.Flow.ADD_CARD, registrationId, userId), webhookUrl,
                 expiry(Instant.now()), genieCustomerId, Tokenization.SAVE, Boolean.TRUE), localId, ADD_CARD_CENTS);
         return new Checkout(created.url(), Map.of("transactionId", created.id()), "PENDING", PROVIDER, Checkout.REDIRECT, redirectUrl);
     }

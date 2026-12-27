@@ -66,4 +66,13 @@ class PaymentReturnServiceTest {
         assertThat(PaymentReturnService.topupStatus("SUCCEEDED")).isEqualTo("SUCCEEDED");
         assertThat(PaymentReturnService.topupStatus("REFUNDED")).isEqualTo("PENDING");
     }
+
+    @Test void addCardWithRegistrationReportsItsOutcome() {
+        var regs = mock(CardRegistrationService.class);
+        service.setCardRegistrations(regs);
+        when(regs.status(5L, 3L)).thenReturn(new com.jobhub.dto.customer.SavedCardsApi.Registration(3L, "DUPLICATE", "old", null, null));
+        var out = service.status(5L, token(Flow.ADD_CARD, 3L, 5L));
+        assertThat(out.status()).isEqualTo("SUCCEEDED"); assertThat(out.cardId()).isEqualTo("old");
+        assertThat(out.registrationId()).isEqualTo(3L); assertThat(out.reconcile()).isEqualTo("CARD_ALREADY_SAVED");
+    }
 }

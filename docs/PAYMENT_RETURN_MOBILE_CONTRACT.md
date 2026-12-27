@@ -42,14 +42,15 @@ Register `https://<link-host>/pay/*` (and optionally `<scheme>://pay/*`). On ope
 ```json
 { "flow": "BOOKING_SAVED_CARD", "status": "SUCCEEDED", "target": "BOOKING",
   "bookingRequestId": 812, "jobId": 4410, "intentId": null, "reconcile": null,
-  "checkedAt": "2026-12-27T10:15:02.114Z" }
+  "checkedAt": "2026-12-27T10:15:02.114Z", "registrationId": null, "cardId": null }
 ```
 | Field | Values |
 |---|---|
 | `flow` | `ADD_CARD`, `BOOKING`, `BOOKING_SAVED_CARD`, `TOPUP`, `TOPUP_SAVED_CARD` |
 | `status` | `SUCCEEDED`, `PENDING`, `FAILED`, `CANCELLED`, `EXPIRED`, `UNVERIFIED` (add card only) |
 | `target` | `BOOKING` → open booking `bookingRequestId` / `jobId`; `WALLET` → wallet, top-up `intentId`; `SAVED_CARDS` → card list |
-| `reconcile` | `RELOAD_SAVED_CARDS` for add card, else null |
+| `reconcile` | `CARD_ALREADY_SAVED`, `RELOAD_SAVED_CARDS` (old pages only), else null |
+| `registrationId`, `cardId` | Add card only, else null |
 
 The server reads the latest result from Genie before answering, so the answer does not wait for the webhook.
 `PENDING`: poll every 3 s for up to 30 s, then show "We're confirming your payment" and rely on the existing booking /
@@ -59,14 +60,32 @@ Examples (sanitized):
 ```json
 { "flow": "TOPUP", "status": "FAILED", "target": "WALLET", "bookingRequestId": null, "jobId": null, "intentId": 93,
   "reconcile": null, "checkedAt": "2026-12-27T10:16:40.001Z" }
-{ "flow": "ADD_CARD", "status": "UNVERIFIED", "target": "SAVED_CARDS", "bookingRequestId": null, "jobId": null,
-  "intentId": null, "reconcile": "RELOAD_SAVED_CARDS", "checkedAt": "2026-12-27T10:17:05.300Z" }
+{ "flow": "ADD_CARD", "status": "SUCCEEDED", "target": "SAVED_CARDS", "bookingRequestId": null, "jobId": null,
+  "intentId": null, "reconcile": null, "checkedAt": "2026-12-27T10:17:05.300Z", "registrationId": 41, "cardId": "tok_…" }
 ```
 
-## 5. Add card until card_registration ships
-1. Before opening the page, keep the current card ids from `GET /api/v1/me/saved-cards`.
-2. After return, reload that list every 3 s for up to 30 s. A new id = card saved. No new id = "Card not added" with retry.
-The server cannot yet tell failed from still pending or detect duplicates; see `CARD_REGISTRATION_DESIGN.md`.
+## 5. Add card (registrations)
+`POST /api/v1/me/saved-cards` — optional header `Idempotency-Key` (8–100 of `A-Z a-z 0-9 _ . : -`). Response = the usual
+Checkout fields **plus** `registrationId` and `expiresAt`:
+```json
+{ "actionUrl": "https://transaction.geniebiz.lk/…", "fields": {"transactionId": "…"}, "status": "PENDING",
+  "provider": "GENIE", "launchMode": "REDIRECT", "returnUrl": "https://<api-host>/api/v1/payments/genie/return",
+  "registrationId": 41, "expiresAt": "2026-12-27T10:15:00Z" }
+```
+- Same key, or any call while a page is still open, returns **the same page** (no second LKR 1.00 verification).
+- A repeated key for a finished registration returns `launchMode: "NONE"`, `actionUrl: null`, `status` = its outcome.
+
+`GET /api/v1/me/saved-cards/registrations/{registrationId}` (owner only, 404 otherwise):
+```json
+{ "registrationId": 41, "status": "SUCCEEDED", "cardId": "tok_…", "expiresAt": "2026-12-27T10:15:00Z",
+  "completedAt": "2026-12-27T10:03:12.551Z" }
+```
+`status`: `PENDING`, `SUCCEEDED`, `DUPLICATE` (card was already saved; `cardId` is the existing card, the new copy was
+removed), `FAILED`, `CANCELLED`, `EXPIRED`. Poll every 3 s while `PENDING`, then reload `GET /api/v1/me/saved-cards`.
+
+For the return status endpoint, add-card answers carry `registrationId` and `cardId`; `DUPLICATE` is reported as
+`status: "SUCCEEDED"` with `reconcile: "CARD_ALREADY_SAVED"` ("This card is already saved"). Only pages started by an
+old server version still answer `UNVERIFIED` + `RELOAD_SAVED_CARDS`.
 
 ## 6. App configuration (per environment)
 | | Staging | Production |

@@ -1,6 +1,10 @@
-# Card registration tracking — design for review
+# Card registration tracking
 
-Status: **proposal only.** No entity, repository or migration has been added. Nothing below changes until this is approved.
+Status: **approved and implemented** (migration `V023__card_registration.sql`, entity `CardRegistration`,
+`CardRegistrationService`, `CardRegistrationSweepWorker`). Not deployed.
+
+Change from the reviewed proposal: an extra column `known_card_ids` (TEXT) holds the user's Genie token ids at start,
+because Genie's transaction does not say which token it created. It holds token ids only, no card details.
 
 ## Problem
 `POST /api/v1/me/saved-cards` starts a Genie add-card page (LKR 1.00 verification, `localId = CARD-<uuid>`), but the server
@@ -19,6 +23,7 @@ duplicate-card check, and the webhook ignores `CARD-` transactions. The app can 
 | `idempotency_key` | VARCHAR(100) NULL | From the `Idempotency-Key` header |
 | `status` | VARCHAR(20) NOT NULL | `PENDING`, `SUCCEEDED`, `DUPLICATE`, `FAILED`, `CANCELLED`, `EXPIRED` |
 | `card_id` | VARCHAR(64) NULL | Genie token id of the saved (or existing duplicate) card |
+| `known_card_ids` | TEXT NULL | Genie token ids before this attempt (comma separated) |
 | `checkout_url` | VARCHAR(512) NULL | So a repeat request can return the same open page |
 | `expires_at` | TIMESTAMP(6) NOT NULL | Created + 15 minutes (Genie checkout lifetime) |
 | `completed_at` | TIMESTAMP(6) NULL | |
@@ -53,6 +58,11 @@ fails, keep `SUCCEEDED` and log it (no data loss; the customer sees two identica
 - No reversal of the LKR 1.00 (still waiting for Genie's answer on whether it is voided automatically).
 - No change to bookings, top-ups, wallet or saved-card charges.
 
-## Tests planned
-Entity round trip on H2, idempotency (same key, different key, parallel), single open registration, webhook settle,
+## Outcome rule
+A card is saved when a token appears that was not in `known_card_ids` (whatever Genie's state, since Genie may void the
+LKR 1.00 after storing the card). Otherwise CONFIRMED → SUCCEEDED (no cardId), FAILED → FAILED, CANCELLED/VOIDED →
+CANCELLED, still open after `expires_at` → EXPIRED. The sweep runs every 60 s (`cards.registrations.sweep-ms`).
+
+## Tests
+Entity round trip on H2, idempotency (same key, different key; parallel taps are serialised by the user row lock), single open registration, webhook settle,
 duplicate removal (and removal failure), sweep expiry, owner-only 404, all with Genie mocked.

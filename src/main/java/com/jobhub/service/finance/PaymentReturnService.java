@@ -20,13 +20,16 @@ public class PaymentReturnService {
     private static final Logger log = LoggerFactory.getLogger(PaymentReturnService.class);
     /** Result shown to the app. status: SUCCEEDED, PENDING, FAILED, CANCELLED, EXPIRED or UNVERIFIED (add card). */
     public record PaymentReturn(String flow, String status, String target, Long bookingRequestId, Long jobId,
-                                Long intentId, String reconcile, Instant checkedAt) {}
+                                Long intentId, String reconcile, Instant checkedAt, Long registrationId, String cardId) {}
 
     private final PaymentReturnLinks links;
     private final BookingRequestService bookings;
     private final BookingRequestRepository requests;
     private final GenieTopupService topups;
     private final GatewayIntentRepository intents;
+    private CardRegistrationService cardRegistrations;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCardRegistrations(CardRegistrationService cardRegistrations) { this.cardRegistrations = cardRegistrations; }
 
     public PaymentReturnService(PaymentReturnLinks links, BookingRequestService bookings, BookingRequestRepository requests,
                                 GenieTopupService topups, GatewayIntentRepository intents) {
@@ -40,9 +43,18 @@ public class PaymentReturnService {
         return switch (t.flow()) {
             case BOOKING, BOOKING_SAVED_CARD -> booking(userId, t);
             case TOPUP, TOPUP_SAVED_CARD -> topup(userId, t);
-            case ADD_CARD -> new PaymentReturn(t.flow().name(), "UNVERIFIED", "SAVED_CARDS", null, null, null,
-                    "RELOAD_SAVED_CARDS", Instant.now());
+            case ADD_CARD -> addCard(userId, t);
         };
+    }
+
+    private PaymentReturn addCard(Long userId, PaymentReturnLinks.Ticket t) {
+        if (t.refId() == null || cardRegistrations == null) // page started before registrations existed
+            return new PaymentReturn(t.flow().name(), "UNVERIFIED", "SAVED_CARDS", null, null, null,
+                    "RELOAD_SAVED_CARDS", Instant.now(), null, null);
+        var r = cardRegistrations.status(userId, t.refId());
+        String status = "DUPLICATE".equals(r.status()) ? "SUCCEEDED" : r.status();
+        return new PaymentReturn(t.flow().name(), status, "SAVED_CARDS", null, null, null,
+                "DUPLICATE".equals(r.status()) ? "CARD_ALREADY_SAVED" : null, Instant.now(), r.registrationId(), r.cardId());
     }
 
     private PaymentReturn booking(Long userId, PaymentReturnLinks.Ticket t) {
@@ -53,7 +65,7 @@ public class PaymentReturnService {
         var r = requests.findById(t.refId()).filter(x -> userId.equals(x.getUserId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Payment return not found"));
         return new PaymentReturn(t.flow().name(), bookingStatus(r.getStatus(), r.getPaymentStatus()), "BOOKING",
-                r.getRequestId(), r.getJobId(), null, null, Instant.now());
+                r.getRequestId(), r.getJobId(), null, null, Instant.now(), null, null);
     }
 
     private PaymentReturn topup(Long userId, PaymentReturnLinks.Ticket t) {
@@ -66,7 +78,7 @@ public class PaymentReturnService {
             status = intents.findById(t.refId()).filter(i -> userId.equals(i.getUserId()))
                     .orElseThrow(() -> new ResourceNotFoundException("Payment return not found")).getStatus();
         }
-        return new PaymentReturn(t.flow().name(), topupStatus(status), "WALLET", null, null, t.refId(), null, Instant.now());
+        return new PaymentReturn(t.flow().name(), topupStatus(status), "WALLET", null, null, t.refId(), null, Instant.now(), null, null);
     }
 
     static String bookingStatus(String status, String paymentStatus) {

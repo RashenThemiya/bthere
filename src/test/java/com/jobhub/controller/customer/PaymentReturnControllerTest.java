@@ -67,7 +67,7 @@ class PaymentReturnControllerTest {
 
     @Test void statusIsForTheSignedInOwnerOnly() throws Exception {
         String t = token(Flow.TOPUP);
-        when(service.status(5L, t)).thenReturn(new PaymentReturn("TOPUP", "SUCCEEDED", "WALLET", null, null, 7L, null, Instant.EPOCH));
+        when(service.status(5L, t)).thenReturn(new PaymentReturn("TOPUP", "SUCCEEDED", "WALLET", null, null, 7L, null, Instant.EPOCH, null, null));
         mvc.perform(get("/api/v1/payments/returns/" + t)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SUCCEEDED")).andExpect(jsonPath("$.target").value("WALLET"))
                 .andExpect(header().string("Cache-Control", "no-store"));
