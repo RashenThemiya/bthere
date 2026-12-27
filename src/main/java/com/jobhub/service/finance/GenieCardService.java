@@ -62,7 +62,7 @@ public class GenieCardService {
     @Transactional
     public Checkout startAddCard(Long userId) {
         genie.requireReady();
-        return genie.addCard(customerFor(userId), "CARD-" + UUID.randomUUID());
+        return genie.addCard(customerFor(userId), "CARD-" + UUID.randomUUID(), userId);
     }
 
     @Transactional(readOnly = true)

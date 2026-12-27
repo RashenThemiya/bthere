@@ -96,11 +96,11 @@ public class GenieTopupService {
         String localId = localId(i.getIntentId());
         String reference = "TOPUP-" + i.getIntentId();
         if (cardId == null) {
-            var tx = genie.topupCheckout(localId, reference, amount, customer, save);
+            var tx = genie.topupCheckout(localId, reference, amount, customer, save, i.getIntentId(), userId);
             i.setExternalId(tx.id()); i.setCheckoutUrl(tx.url());
             return view(intents.save(i), false);
         }
-        var charge = genie.chargeSavedTopup(localId, reference, amount, customer, cardId, payerIp);
+        var charge = genie.chargeSavedTopup(localId, reference, amount, customer, cardId, payerIp, i.getIntentId(), userId);
         i.setExternalId(charge.transactionId());
         Transaction tx = charge.charged();
         // The bank may ask for the customer (for example an OTP): then the page is opened like a new-card payment.

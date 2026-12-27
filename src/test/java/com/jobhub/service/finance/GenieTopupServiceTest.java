@@ -65,7 +65,7 @@ class GenieTopupServiceTest {
     }
 
     @Test void newCardTopupReturnsTheGeniePageAndCreditsOnceWhenGenieConfirms() {
-        when(genie.topupCheckout(startsWith("TOPUP-70-"), eq("TOPUP-70"), eq(new BigDecimal("2500.00")), isNull(), eq(false)))
+        when(genie.topupCheckout(startsWith("TOPUP-70-"), eq("TOPUP-70"), eq(new BigDecimal("2500.00")), isNull(), eq(false), eq(70L), any()))
                 .thenReturn(tx("tx1", "INITIATED", 250000, 70L));
         var started = service.start(25L, "LKR", new Topup(new BigDecimal("2500.00"), null, null, null), "k1", "1.2.3.4");
         assertThat(started.status()).isEqualTo("PENDING");
@@ -75,7 +75,7 @@ class GenieTopupServiceTest {
         assertThat(started.checkout().returnUrl()).endsWith("/genie/return");
         // Same key, same body: the same intent and page, no second Genie transaction.
         assertThat(service.start(25L, "LKR", new Topup(new BigDecimal("2500.00"), null, null, null), "k1", null).intentId()).isEqualTo(70L);
-        verify(genie, times(1)).topupCheckout(any(), any(), any(), any(), anyBoolean());
+        verify(genie, times(1)).topupCheckout(any(), any(), any(), any(), anyBoolean(), any(), any());
         assertThatThrownBy(() -> service.start(25L, "LKR", new Topup(new BigDecimal("3000.00"), null, null, null), "k1", null))
                 .isInstanceOf(ConflictException.class);
 
@@ -89,7 +89,7 @@ class GenieTopupServiceTest {
     }
 
     @Test void amountMismatchOrOtherOrderIsIgnored() {
-        when(genie.topupCheckout(any(), any(), any(), any(), anyBoolean())).thenReturn(tx("tx2", "INITIATED", 50000, 70L));
+        when(genie.topupCheckout(any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(tx("tx2", "INITIATED", 50000, 70L));
         service.start(25L, "LKR", new Topup(new BigDecimal("500"), null, null, null), "k2", null);
         when(genie.fetch("tx2")).thenReturn(tx("tx2", "CONFIRMED", 10000, 70L));
         assertThat(service.refresh(25L, 70L).status()).isEqualTo("PENDING");
@@ -100,7 +100,7 @@ class GenieTopupServiceTest {
 
     @Test void savedCardChargedDirectlyIsCreditedAtOnce() {
         when(cards.ownerOf(25L, "card9")).thenReturn("cust-1");
-        when(genie.chargeSavedTopup(startsWith("TOPUP-70-"), eq("TOPUP-70"), any(), eq("cust-1"), eq("card9"), eq("1.2.3.4")))
+        when(genie.chargeSavedTopup(startsWith("TOPUP-70-"), eq("TOPUP-70"), any(), eq("cust-1"), eq("card9"), eq("1.2.3.4"), eq(70L), any()))
                 .thenReturn(new SavedCardCharge("tx3", tx("tx3", "CONFIRMED", 100000, 70L)));
         var r = service.start(25L, "LKR", new Topup(new BigDecimal("1000"), null, "card9", null), "k3", "1.2.3.4");
         assertThat(r.status()).isEqualTo("SUCCEEDED");
@@ -110,7 +110,7 @@ class GenieTopupServiceTest {
 
     @Test void savedCardNeedingOtpReturnsTheGeniePage() {
         when(cards.ownerOf(25L, "card9")).thenReturn("cust-1");
-        when(genie.chargeSavedTopup(any(), any(), any(), any(), any(), any()))
+        when(genie.chargeSavedTopup(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new SavedCardCharge("tx4", tx("tx4", "INITIATED", 100000, 70L)));
         var r = service.start(25L, "LKR", new Topup(new BigDecimal("1000"), null, "card9", null), "k4", null);
         assertThat(r.status()).isEqualTo("PENDING");
@@ -129,11 +129,11 @@ class GenieTopupServiceTest {
         when(wallets.list(25L)).thenReturn(List.of(new Balance(1L, "LKR", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "FROZEN", "GENIE")));
         assertThatThrownBy(() -> service.start(25L, "LKR", new Topup(new BigDecimal("500"), null, null, null), "k7", null))
                 .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("WALLET_NOT_ACTIVE");
-        verify(genie, never()).topupCheckout(any(), any(), any(), any(), anyBoolean());
+        verify(genie, never()).topupCheckout(any(), any(), any(), any(), anyBoolean(), any(), any());
     }
 
     @Test void abandonedPageFailsAfterExpiryAndALateConfirmationIsStillCredited() {
-        when(genie.topupCheckout(any(), any(), any(), any(), anyBoolean())).thenReturn(tx("tx5", "INITIATED", 50000, 70L));
+        when(genie.topupCheckout(any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(tx("tx5", "INITIATED", 50000, 70L));
         service.start(25L, "LKR", new Topup(new BigDecimal("500"), null, null, null), "k8", null);
         when(genie.fetch("tx5")).thenReturn(tx("tx5", "INITIATED", 50000, 70L));
         service.settle(70L);
@@ -147,7 +147,7 @@ class GenieTopupServiceTest {
     }
 
     @Test void blockedCreditStaysPendingAndIsAudited() {
-        when(genie.topupCheckout(any(), any(), any(), any(), anyBoolean())).thenReturn(tx("tx6", "INITIATED", 50000, 70L));
+        when(genie.topupCheckout(any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(tx("tx6", "INITIATED", 50000, 70L));
         service.start(25L, "LKR", new Topup(new BigDecimal("500"), null, null, null), "k9", null);
         when(genie.fetch("tx6")).thenReturn(tx("tx6", "CONFIRMED", 50000, 70L));
         doThrow(new ConflictException("Wallet is not active")).when(wallets).cardTopup(any(), any(), any(), any(), any(), any());

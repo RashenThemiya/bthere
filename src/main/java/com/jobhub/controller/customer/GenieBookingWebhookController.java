@@ -38,12 +38,5 @@ public class GenieBookingWebhookController {
         }
         return ResponseEntity.ok().build();
     }
-
-    /** Where Genie sends the customer's browser after paying. The app closes the page and asks the server for the outcome. */
-    @GetMapping(value = "/api/v1/payments/genie/return", produces = MediaType.TEXT_HTML_VALUE)
-    public String returned() {
-        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                + "<title>Payment finished</title></head><body style=\"font-family:sans-serif;text-align:center;padding:48px 16px\">"
-                + "<h2>Payment finished</h2><p>You can return to the app.</p></body></html>";
-    }
+    // The browser return page (GET /api/v1/payments/genie/return) is in PaymentReturnController.
 }

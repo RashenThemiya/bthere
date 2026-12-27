@@ -83,6 +83,14 @@ public class GenieBookingCheckout {
     public boolean sandbox() { return sandbox; }
     /** Where the Genie page sends the browser when it is done. */
     public String returnUrl() { return redirectUrl; }
+
+    private PaymentReturnLinks returnLinks;
+    /** Optional: with return links on, each transaction gets its own {@link #returnUrl()}?r=... link. */
+    @Autowired(required = false)
+    void setReturnLinks(PaymentReturnLinks returnLinks) { this.returnLinks = returnLinks; }
+    private String redirect(PaymentReturnLinks.Flow flow, Long refId, Long userId) {
+        return returnLinks == null ? redirectUrl : returnLinks.redirectUrl(redirectUrl, flow, refId, userId);
+    }
     public void requireReady() {
         if (!configured() || !selected())
             throw new PaymentUnavailableException("Genie booking checkout is not configured and selected");
@@ -101,15 +109,18 @@ public class GenieBookingCheckout {
         long cents = bookingCents(job);
         Tokenization tokenize = genieCustomerId != null && saveCard ? Tokenization.SAVE : null;
         var created = create(new CreateTransaction(cents, "LKR", request.getPaymentOrderId(), "BOOKING-" + request.getRequestId(),
-                redirectUrl, webhookUrl, expiry(Instant.now()), genieCustomerId, tokenize, null), request.getPaymentOrderId(), cents);
+                redirect(PaymentReturnLinks.Flow.BOOKING, request.getRequestId(), request.getUserId()), webhookUrl, expiry(Instant.now()), genieCustomerId, tokenize, null), request.getPaymentOrderId(), cents);
         return new Checkout(created.url(), Map.of("transactionId", created.id()), "PAYMENT_PENDING",
                 PROVIDER, Checkout.REDIRECT, redirectUrl);
     }
 
     /** Genie page that only stores a card (no charge). Genie requires an amount of at least LKR 0.30 even here. */
-    public Checkout addCard(String genieCustomerId, String localId) {
+    public Checkout addCard(String genieCustomerId, String localId) { return addCard(genieCustomerId, localId, null); }
+
+    public Checkout addCard(String genieCustomerId, String localId, Long userId) {
         requireReady();
-        var created = create(new CreateTransaction(ADD_CARD_CENTS, "LKR", localId, null, redirectUrl, webhookUrl,
+        var created = create(new CreateTransaction(ADD_CARD_CENTS, "LKR", localId, null,
+                redirect(PaymentReturnLinks.Flow.ADD_CARD, null, userId), webhookUrl,
                 expiry(Instant.now()), genieCustomerId, Tokenization.SAVE, Boolean.TRUE), localId, ADD_CARD_CENTS);
         return new Checkout(created.url(), Map.of("transactionId", created.id()), "PENDING", PROVIDER, Checkout.REDIRECT, redirectUrl);
     }
@@ -120,7 +131,8 @@ public class GenieBookingCheckout {
      */
     public SavedCardCharge chargeSavedCard(BookingRequest request, Job job, String genieCustomerId, String tokenId, String payerIp) {
         return chargeSaved(request.getPaymentOrderId(), "BOOKING-" + request.getRequestId(), bookingCents(job),
-                genieCustomerId, tokenId, payerIp);
+                genieCustomerId, tokenId, payerIp,
+                redirect(PaymentReturnLinks.Flow.BOOKING_SAVED_CARD, request.getRequestId(), request.getUserId()));
     }
 
     /**
@@ -128,24 +140,36 @@ public class GenieBookingCheckout {
      * the payment succeeds. The transaction expires after {@link #CHECKOUT_LIFETIME}.
      */
     public Transaction topupCheckout(String localId, String reference, BigDecimal amount, String genieCustomerId, boolean saveCard) {
+        return topupCheckout(localId, reference, amount, genieCustomerId, saveCard, null, null);
+    }
+
+    public Transaction topupCheckout(String localId, String reference, BigDecimal amount, String genieCustomerId, boolean saveCard,
+                                     Long intentId, Long userId) {
         requireReady();
         long cents = cents(amount);
         Tokenization tokenize = genieCustomerId != null && saveCard ? Tokenization.SAVE : null;
-        return create(new CreateTransaction(cents, "LKR", localId, reference, redirectUrl, webhookUrl,
+        return create(new CreateTransaction(cents, "LKR", localId, reference,
+                redirect(PaymentReturnLinks.Flow.TOPUP, intentId, userId), webhookUrl,
                 expiry(Instant.now()), genieCustomerId, tokenize, null), localId, cents);
     }
 
     /** Wallet top-up charged to a saved card; same contract as {@link #chargeSavedCard}. */
     public SavedCardCharge chargeSavedTopup(String localId, String reference, BigDecimal amount, String genieCustomerId,
                                             String tokenId, String payerIp) {
-        return chargeSaved(localId, reference, cents(amount), genieCustomerId, tokenId, payerIp);
+        return chargeSavedTopup(localId, reference, amount, genieCustomerId, tokenId, payerIp, null, null);
+    }
+
+    public SavedCardCharge chargeSavedTopup(String localId, String reference, BigDecimal amount, String genieCustomerId,
+                                            String tokenId, String payerIp, Long intentId, Long userId) {
+        return chargeSaved(localId, reference, cents(amount), genieCustomerId, tokenId, payerIp,
+                redirect(PaymentReturnLinks.Flow.TOPUP_SAVED_CARD, intentId, userId));
     }
 
     private SavedCardCharge chargeSaved(String localId, String reference, long cents, String genieCustomerId,
-                                        String tokenId, String payerIp) {
+                                        String tokenId, String payerIp, String returnTo) {
         requireReady();
         var created = create(new CreateTransaction(cents, "LKR", localId, reference,
-                redirectUrl, webhookUrl, expiry(Instant.now()), genieCustomerId, null, null), localId, cents);
+                returnTo, webhookUrl, expiry(Instant.now()), genieCustomerId, null, null), localId, cents);
         try {
             var charged = client.post().uri(api() + "/public-customers/charge")
                     .header(HttpHeaders.AUTHORIZATION, apiKey).contentType(MediaType.APPLICATION_JSON)

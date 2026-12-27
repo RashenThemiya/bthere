@@ -199,4 +199,26 @@ class GenieBookingCheckoutTest {
         var failed = genie(true).chargeSavedCard(request, job, "cust-1", "tok-1", null);
         assertThat(failed.transactionId()).isEqualTo("tx-3"); assertThat(failed.charged()).isNull();
     }
+
+    @Test void returnLinksGiveEachTransactionItsOwnRedirectButKeepCheckoutReturnUrl() {
+        var g = genie(true);
+        var links = new PaymentReturnLinks(true, "", "booking-key", "https://links.example.test", "", java.time.Clock.systemUTC());
+        g.setReturnLinks(links);
+        request.setUserId(5L);
+        String[] sent = new String[1];
+        server.expect(requestTo("https://api.uat.geniebiz.lk/public/v2/transactions"))
+                .andExpect(r -> {
+                    String body = ((org.springframework.mock.http.client.MockClientHttpRequest) r).getBodyAsString();
+                    String value = com.jayway.jsonpath.JsonPath.read(body, "$.redirectUrl");
+                    sent[0] = value;
+                })
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("""
+                        {"id":"tx-1","amount":125050,"currency":"LKR","localId":"BR-order-1","url":"https://t/tx-1"}"""));
+        Checkout c = g.checkout(request, job);
+        server.verify();
+        assertThat(sent[0]).startsWith("https://api.example.test/api/v1/payments/genie/return?r=");
+        var t = links.read(sent[0].substring(sent[0].indexOf("?r=") + 3)).orElseThrow();
+        assertThat(t.flow()).isEqualTo(PaymentReturnLinks.Flow.BOOKING); assertThat(t.refId()).isEqualTo(7L); assertThat(t.userId()).isEqualTo(5L);
+        assertThat(c.returnUrl()).isEqualTo("https://api.example.test/api/v1/payments/genie/return");
+    }
 }
