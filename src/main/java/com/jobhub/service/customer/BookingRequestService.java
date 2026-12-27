@@ -391,7 +391,11 @@ public class BookingRequestService {
                 r.setProviderEarnings(quote.providerEarnings()==null&&extra.signum()==0?null:earnings);
             }
             sent++;
-            event(r,providers.findById(candidate.providerId()).orElseThrow().getUserId(),offer.getOfferId(),"BOOKING_OFFER",deadline);
+            // The event carries the offer's own creation time, so every channel reports one offeredAt.
+            Instant offeredAt=OfferTiming.offeredAt(offer,Instant.now());
+            var b=read(r.getPayloadJson(),Create.class).booking();
+            event(r,providers.findById(candidate.providerId()).orElseThrow().getUserId(),offer.getOfferId(),"BOOKING_OFFER",deadline,offeredAt,
+                    OfferTiming.context(offeredAt,deadline,b.serviceTypeId(),b.optionId(),r.getMarketId()));
         }
         if(sent==0)stop(r,"UNMATCHED");
     }
@@ -465,15 +469,17 @@ public class BookingRequestService {
         var hospitalFieldIds=hospitalFieldIds(live.stream().map(Live::booking).toList());
         var result=new ArrayList<Offer>();
         var marketLookup=MarketTime.cached(id -> markets.findById(id));
+        Instant serverTime=Instant.now();
         for(var l:live) {
             var offer=l.offer(); var r=l.request(); var b=l.booking();
+            Instant offeredAt=OfferTiming.offeredAt(offer,null);
             var market=MarketTime.of(r.getMarketId(),b.startDatetime(),b.expectedEndDatetime(),marketLookup);
             var pickup=MarketTime.of(r.getMarketId(),b.requestedPickupTime(),null,marketLookup).startUtc();
             result.add(new Offer(offer.getOfferId(),r.getRequestId(),offer.getStatus(),offer.getExpiresAt(),b.serviceTypeId(),b.optionId(),
                     b.deliveryMode(),b.startDatetime(),b.expectedEndDatetime(),b.requestedPickupTime(),offer.getProviderLocationId(),offeredAmount(offer,r),offeredCurrency(offer,r),
                     b.pickup(),b.destination(),b.meetingPoint(),offeredPercentage(offer,r),offeredFee(offer,r),offeredNet(offer,r),
                     market.marketId(),market.marketTimezone(),market.startUtc(),market.endUtc(),pickup,
-                    hospitalName(b,hospitalFieldIds),r.getExtendsJobId()));
+                    hospitalName(b,hospitalFieldIds),r.getExtendsJobId(),offeredAt,OfferTiming.responseWindowSeconds(offeredAt,offer.getExpiresAt()),serverTime));
         }
         return result;
     }
@@ -1144,9 +1150,12 @@ public class BookingRequestService {
         event(r,r.getUserId(),null,customerEvent,null);
     }
     private void event(BookingRequest r,Long userId,Long offerId,String type,Instant expiry) {
+        event(r,userId,offerId,type,expiry,Instant.now(),null);
+    }
+    private void event(BookingRequest r,Long userId,Long offerId,String type,Instant expiry,Instant createdAt,java.util.Map<String,String> context) {
         var e=new BookingDispatchEvent();e.setUserId(userId);e.setRequestId(r.getRequestId());e.setOfferId(offerId);
-        e.setEventType(type);e.setCreatedAt(Instant.now());e.setNextDeliveryAt(Instant.now());e.setExpiresAt(expiry);events.save(e);
-        if(notifications!=null) notifications.record(e,r.getUserId(),r.getJobId());
+        e.setEventType(type);e.setCreatedAt(createdAt);e.setNextDeliveryAt(Instant.now());e.setExpiresAt(expiry);events.save(e);
+        if(notifications!=null) notifications.record(e,r.getUserId(),r.getJobId(),context);
     }
     private BookingRequest locked(Long id) {return requests.lockById(id).orElseThrow(() -> new ResourceNotFoundException("Booking request not found"));}
     private BookingRequest owned(Long userId,Long id) {var r=locked(id);if(!userId.equals(r.getUserId()))throw new ResourceNotFoundException("Booking request not found");return r;}

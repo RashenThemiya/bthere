@@ -102,4 +102,26 @@ class NotificationServiceTest {
         assertThatThrownBy(() -> service.markRead(CUSTOMER_USER, "PROVIDER", 9L)).isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> service.delete(CUSTOMER_USER, "PROVIDER", 9L)).isInstanceOf(ResourceNotFoundException.class);
     }
+
+    @Test
+    void bookingOfferContextIsExposedAsNotificationData() {
+        var at = java.time.Instant.parse("2026-12-06T10:00:00.123Z");
+        var context = com.jobhub.service.customer.OfferTiming.context(at, at.plusSeconds(60), 3L, 12L, null);
+        service.record(event(9, PROVIDER_USER, "BOOKING_OFFER"), CUSTOMER_USER, null, context);
+        var published = ArgumentCaptor.forClass(NotificationEvents.Created.class);
+        verify(events).publishEvent(published.capture());
+        assertThat(published.getValue().notification().data()).containsExactly(
+                java.util.Map.entry("offeredAt", "2026-12-06T10:00:00.123Z"),
+                java.util.Map.entry("expiresAt", "2026-12-06T10:01:00.123Z"),
+                java.util.Map.entry("responseWindowSeconds", "60"),
+                java.util.Map.entry("serviceTypeId", "3"),
+                java.util.Map.entry("optionId", "12"));
+        assertThat(saved().getContextJson()).doesNotContain("marketId");
+    }
+
+    @Test
+    void bookingEventsWithoutContextKeepEmptyData() {
+        service.record(event(10, PROVIDER_USER, "BOOKING_CONFIRMED"), CUSTOMER_USER, 7L);
+        assertThat(saved().getContextJson()).isNull();
+    }
 }

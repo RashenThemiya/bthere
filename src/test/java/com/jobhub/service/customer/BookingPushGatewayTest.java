@@ -76,6 +76,58 @@ class BookingPushGatewayTest {
         assertThat(message.path("apns").path("payload").path("aps").path("content-available").asInt()).isEqualTo(1);
     }
 
+    @Test void ringingOfferCarriesOfferTimingThatSurvivesDelayedRetries() {
+        var event = event("BOOKING_OFFER", NOW.plusSeconds(60));
+        event.setCreatedAt(NOW.plusNanos(123_456_789));
+        var first = gateway.message("t", event, NOW.plusSeconds(1)).path("data");
+        var retry = gateway.message("t", event, NOW.plusSeconds(40)).path("data");
+        assertThat(first.path("offeredAt").asText()).isEqualTo("2026-12-06T10:00:00.123Z");
+        assertThat(retry.path("offeredAt").asText()).isEqualTo(first.path("offeredAt").asText());
+        assertThat(first.path("expiresAt").asText()).isEqualTo(retry.path("expiresAt").asText()).isEqualTo("2026-12-06T10:01:00Z");
+        assertThat(first.path("responseWindowSeconds").asText()).isEqualTo("60");
+        assertThat(retry.path("responseWindowSeconds").asText()).isEqualTo("60");
+        assertThat(first.path("serverTime").asText()).isEqualTo("2026-12-06T10:00:01Z");
+        assertThat(retry.path("serverTime").asText()).isEqualTo("2026-12-06T10:00:40Z");
+        // Every data value is a string, as FCM requires.
+        first.fields().forEachRemaining(e -> assertThat(e.getValue().isTextual()).as(e.getKey()).isTrue());
+        // Delivery headers still follow the remaining time, not the original window.
+        assertThat(gateway.message("t", event, NOW.plusSeconds(40)).path("android").path("ttl").asText()).isEqualTo("20s");
+        assertThat(gateway.message("t", event, NOW.plusSeconds(40)).path("android").path("collapse_key").asText()).isEqualTo("booking-7");
+    }
+
+    @Test void ringingOfferAddsCatalogIdsFromTheInboxRowOnly() throws Exception {
+        var inbox = org.mockito.Mockito.mock(com.jobhub.repository.engagement.NotificationRepository.class);
+        var n = new com.jobhub.entity.engagement.Notification();
+        n.setNotificationId(44L);
+        n.setContextJson("{\"serviceTypeId\":\"3\",\"optionId\":\"12\",\"marketId\":\"1\",\"customerName\":\"x\",\"offeredAt\":\"x\"}");
+        org.mockito.Mockito.when(inbox.findByEventId(5L)).thenReturn(java.util.Optional.of(n));
+        var withInbox = new BookingPushGateway(new ObjectMapper(), "", "");
+        var field = BookingPushGateway.class.getDeclaredField("inbox"); field.setAccessible(true); field.set(withInbox, inbox);
+        var event = event("BOOKING_OFFER", NOW.plusSeconds(30)); event.setCreatedAt(NOW);
+        var data = withInbox.message("t", event, NOW).path("data");
+        assertThat(data.path("notificationId").asText()).isEqualTo("44");
+        assertThat(data.path("serviceTypeId").asText()).isEqualTo("3");
+        assertThat(data.path("optionId").asText()).isEqualTo("12");
+        assertThat(data.path("marketId").asText()).isEqualTo("1");
+        assertThat(data.has("customerName")).isFalse();
+        assertThat(data.path("offeredAt").asText()).isEqualTo("2026-12-06T10:00:00Z");
+        assertThat(data.path("responseWindowSeconds").asText()).isEqualTo("30");
+    }
+
+    @Test void nonOfferEventsDoNotGainOfferTimingFields() {
+        var event = event("BOOKING_CONFIRMED", null); event.setCreatedAt(NOW);
+        var data = gateway.message("t", event, NOW).path("data");
+        assertThat(data.has("offeredAt")).isFalse();
+        assertThat(data.has("responseWindowSeconds")).isFalse();
+    }
+
+    @Test void windowRoundingIsHalfUpAndNeverNegative() {
+        assertThat(OfferTiming.responseWindowSeconds(NOW, NOW.plusMillis(59_499))).isEqualTo(59L);
+        assertThat(OfferTiming.responseWindowSeconds(NOW, NOW.plusMillis(59_500))).isEqualTo(60L);
+        assertThat(OfferTiming.responseWindowSeconds(NOW, NOW.minusSeconds(3))).isZero();
+        assertThat(OfferTiming.responseWindowSeconds(null, NOW)).isNull();
+    }
+
     private static BookingDispatchEvent event(String type, Instant expiresAt) {
         BookingDispatchEvent event = new BookingDispatchEvent();
         event.setEventId(5L);

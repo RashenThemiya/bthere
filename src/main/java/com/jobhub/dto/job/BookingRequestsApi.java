@@ -86,7 +86,13 @@ public final class BookingRequestsApi {
                         /** Caregiver CG_HOSPITAL_NAME answer; null when not answered or not applicable. */
                         String hospitalName,
                         /** Set when the offer extends that booking of the same customer ("Extend +2 h"). */
-                        Long extendsJobId) {}
+                        Long extendsJobId,
+                        /** Offer creation time (UTC, millisecond precision); unchanged by push retries. */
+                        Instant offeredAt,
+                        /** expiresAt minus offeredAt, rounded half-up to whole seconds; expiresAt stays authoritative. */
+                        Long responseWindowSeconds,
+                        /** Server clock when this response was built, for client clock-offset estimation. */
+                        Instant serverTime) {}
     public record Confirm(@NotBlank @Pattern(regexp="VISA|MASTER") String cardMethod,
                           @NotBlank @Size(max=100) String firstName,
                           @NotBlank @Size(max=100) String lastName,

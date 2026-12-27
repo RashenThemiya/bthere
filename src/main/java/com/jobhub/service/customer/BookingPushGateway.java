@@ -98,7 +98,9 @@ public class BookingPushGateway {
         data.put("eventId",event.getEventId().toString());data.put("requestId",event.getRequestId().toString());
         data.put("type",event.getEventType());
         data.put("serverTime",now.toString());
-        if(inbox!=null)inbox.findByEventId(event.getEventId()).ifPresent(n -> data.put("notificationId",n.getNotificationId().toString()));
+        var notice=inbox==null?java.util.Optional.<com.jobhub.entity.engagement.Notification>empty():inbox.findByEventId(event.getEventId());
+        notice.ifPresent(n -> data.put("notificationId",n.getNotificationId().toString()));
+        if(RINGING.equals(event.getEventType()))offerTiming(data,event,notice.map(n -> n.getContextJson()).orElse(null));
         if(event.getOfferId()!=null)data.put("offerId",event.getOfferId().toString());
         if(event.getJobId()!=null)data.put("jobId",event.getJobId().toString());
         if(event.getExpiresAt()!=null)data.put("expiresAt",event.getExpiresAt().toString());
@@ -131,6 +133,25 @@ public class BookingPushGateway {
             aps.put("thread-id",tag);
         } else if(alert) aps.put("sound","default");
         return message;
+    }
+    /**
+     * Offer timing for the countdown. offeredAt is the event's createdAt, which dispatch sets to the offer's creation
+     * time, so it is identical on every retry; serverTime (above) is when this payload was built for this attempt.
+     * Catalog ids come from the inbox row written with the event; they are omitted when that row is absent.
+     */
+    private void offerTiming(ObjectNode data,BookingDispatchEvent event,String contextJson) {
+        Instant offeredAt=event.getCreatedAt()==null?null:event.getCreatedAt().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        if(offeredAt!=null)data.put("offeredAt",offeredAt.toString());
+        Long window=OfferTiming.responseWindowSeconds(offeredAt,event.getExpiresAt());
+        if(window!=null)data.put("responseWindowSeconds",window.toString());
+        if(contextJson==null)return;
+        try {
+            var context=mapper.readTree(contextJson);
+            for(String key:List.of("serviceTypeId","optionId","marketId")) {
+                var v=context.path(key);
+                if(v.isTextual() && v.asText().matches("[0-9]{1,19}"))data.put(key,v.asText());
+            }
+        } catch(Exception ignored) { /* ids are optional; never block a ringing offer on them */ }
     }
     /** General notifications share the credential/token transport, but never use the ringing booking channel. */
     public ObjectNode generalMessage(String token,com.jobhub.entity.engagement.Notification n,Instant now) {

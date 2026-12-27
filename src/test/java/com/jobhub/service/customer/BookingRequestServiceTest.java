@@ -93,7 +93,9 @@ class BookingRequestServiceTest {
             job.setPaymentStatus("SETTLED");request.setSettlementStatus("POSTED");request.setSettlementOperationId(66L);
             return new com.jobhub.dto.customer.WalletApi.Operation(66L,"CARD_BOOKING_SETTLE",70L,"LKR",job.getExpectedAmount(),"POSTED");
         });
-        lenient().when(offers.saveAndFlush(any())).thenAnswer(i -> {BookingOffer o=i.getArgument(0);o.setOfferId((long)stored.size()+1);stored.add(o);return o;});
+        // Like Hibernate's @CreationTimestamp, the server-local creation time is set on insert.
+        lenient().when(offers.saveAndFlush(any())).thenAnswer(i -> {BookingOffer o=i.getArgument(0);o.setOfferId((long)stored.size()+1);
+            if(o.getCreatedAt()==null)o.setCreatedAt(LocalDateTime.now());stored.add(o);return o;});
         lenient().when(offers.findAllByRequestIdOrderByOfferIdAsc(1L)).thenAnswer(i -> stored);
         lenient().when(offers.findAllByProviderIdAndStatusOrderByOfferIdAsc(anyLong(),eq("PENDING")))
                 .thenAnswer(i -> stored.stream().filter(o -> o.getProviderId().equals(i.getArgument(0)) && "PENDING".equals(o.getStatus())).toList());
@@ -336,6 +338,71 @@ class BookingRequestServiceTest {
         // replay with the same key returns the same request
         when(requests.findByUserIdAndIdempotencyKey(5L,"ext-1")).thenReturn(Optional.of(request));
         assertThat(service.extend(5L,70L,"ext-1",new Extend(2,null)).requestId()).isEqualTo(2L);
+    }
+    // ---- Offer timing contract (offeredAt / responseWindowSeconds / serverTime) ----
+    private List<BookingDispatchEvent> offerEvents() {
+        var captor=org.mockito.ArgumentCaptor.forClass(BookingDispatchEvent.class);
+        verify(events,atLeast(0)).save(captor.capture());
+        return captor.getAllValues().stream().filter(e -> "BOOKING_OFFER".equals(e.getEventType())).toList();
+    }
+    @Test void normalOfferReportsOfferedAtWindowAndServerTimeConsistentlyWithItsEvent() {
+        policy.setOfferTimeoutSeconds(60);
+        Instant before=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        create();
+        var offer=service.providerOffers(9L).get(0);
+        Instant after=Instant.now();
+        assertThat(offer.offeredAt()).isBetween(before,after);
+        assertThat(offer.offeredAt().getNano()%1_000_000).isZero();
+        assertThat(offer.expiresAt()).isEqualTo(stored.get(0).getExpiresAt());
+        assertThat(offer.responseWindowSeconds()).isEqualTo(60L);
+        assertThat(offer.serverTime()).isAfterOrEqualTo(offer.offeredAt()).isBeforeOrEqualTo(Instant.now());
+        assertThat(offer.serviceTypeId()).isEqualTo(3L);assertThat(offer.optionId()).isEqualTo(12L);
+        var event=offerEvents().get(0);
+        assertThat(event.getCreatedAt()).isEqualTo(offer.offeredAt());
+        assertThat(event.getExpiresAt()).isEqualTo(offer.expiresAt());
+    }
+    @Test void offeredAtComesFromTheOfferRowAndIsStableAcrossReads() {
+        doAnswer(i -> {BookingOffer o=i.getArgument(0);o.setOfferId((long)stored.size()+1);
+            o.setCreatedAt(LocalDateTime.now().withNano(123_456_789));stored.add(o);return o;}).when(offers).saveAndFlush(any());
+        create();
+        var first=service.providerOffers(9L).get(0);var second=service.providerOffers(9L).get(0);
+        assertThat(first.offeredAt()).isEqualTo(second.offeredAt());
+        assertThat(first.offeredAt().getNano()%1_000_000_000).isEqualTo(123_000_000);
+        assertThat(offerEvents().get(0).getCreatedAt()).isEqualTo(first.offeredAt());
+    }
+    @Test void deadlineCappedOfferReportsTheShortenedWindowAndDoesNotExtendExpiry() {
+        policy.setOfferTimeoutSeconds(60);policy.setMatchingTimeoutSeconds(20);
+        create();
+        var offer=service.providerOffers(9L).get(0);
+        assertThat(offer.expiresAt()).isEqualTo(request.getExpiresAt());
+        assertThat(offer.responseWindowSeconds()).isBetween(19L,20L);
+    }
+    @Test void shortResponseWindowIsReportedExactly() {
+        policy.setOfferTimeoutSeconds(5);create();
+        assertThat(service.providerOffers(9L).get(0).responseWindowSeconds()).isEqualTo(5L);
+    }
+    @Test void simultaneousGroupOffersShareTheDeadlineAndEachReportItsOwnTiming() {
+        candidates(3);create();
+        var listed=java.util.stream.IntStream.range(0,3).mapToObj(i -> service.providerOffers(9L+i).get(0)).toList();
+        assertThat(listed).extracting(Offer::expiresAt).containsOnly(stored.get(0).getExpiresAt());
+        assertThat(listed).allSatisfy(o -> assertThat(o.responseWindowSeconds()).isBetween(59L,60L));
+        assertThat(offerEvents()).hasSize(3).extracting(BookingDispatchEvent::getCreatedAt)
+                .containsExactlyElementsOf(listed.stream().map(Offer::offeredAt).toList());
+    }
+    @Test void directOfferCarriesTheSameTimingFields() {
+        option.setProviderSelectionMode("DIRECT_REQUEST");
+        var booking=new CreateBookingRequest(3L,12L,15L,null,"ONLINE",start,start.plusHours(1),null,null,null,null,null,null,List.of(),"CARD",null);
+        input=new Create(1L,booking,null,null,null,null,null);
+        create();
+        var offer=service.providerOffers(9L).get(0);
+        assertThat(offer.offeredAt()).isNotNull();assertThat(offer.responseWindowSeconds()).isEqualTo(60L);
+    }
+    @Test void extensionOfferReportsItsLongerSameProviderWindow() {
+        confirmedParent();policy.setMinimumNoticeMinutes(10000);policy.setOfferTimeoutSeconds(45);
+        service.extend(5L,70L,"ext-t",new Extend(2,null));
+        var offer=service.providerOffers(9L).stream().filter(o -> o.extendsJobId()!=null).findFirst().orElseThrow();
+        assertThat(offer.responseWindowSeconds()).isEqualTo(120L);
+        assertThat(offer.expiresAt()).isEqualTo(stored.get(stored.size()-1).getExpiresAt());
     }
     private CreateBookingRequest read(BookingRequest r) {
         try{return mapper.readValue(r.getPayloadJson(),Create.class).booking();}catch(Exception e){throw new IllegalStateException(e);}

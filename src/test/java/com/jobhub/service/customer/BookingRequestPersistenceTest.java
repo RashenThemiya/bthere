@@ -39,6 +39,28 @@ class BookingRequestPersistenceTest {
             em.getTransaction().rollback();
         }
     }
+    /** REST reads offeredAt back from the stored row; it must equal the value stamped on the event at dispatch. */
+    @Test void offeredAtSurvivesADatabaseRoundTripAndMatchesTheEvent() {
+        try(var factory=new Configuration().addAnnotatedClass(BookingOffer.class).addAnnotatedClass(BookingDispatchEvent.class)
+                .setPhysicalNamingStrategy(new CamelCaseToUnderscoresNamingStrategy())
+                .setProperty("hibernate.connection.driver_class","org.h2.Driver")
+                .setProperty("hibernate.connection.url","jdbc:h2:mem:"+UUID.randomUUID())
+                .setProperty("hibernate.hbm2ddl.auto","create-drop").buildSessionFactory();var em=factory.createEntityManager()) {
+            em.getTransaction().begin();
+            var offer=new BookingOffer();offer.setRequestId(1L);offer.setProviderId(15L);offer.setStatus("PENDING");
+            offer.setExpiresAt(Instant.now().plusSeconds(60));em.persist(offer);em.flush();
+            Instant atDispatch=OfferTiming.offeredAt(offer,null);
+            var event=new BookingDispatchEvent();event.setUserId(9L);event.setRequestId(1L);event.setOfferId(offer.getOfferId());
+            event.setEventType("BOOKING_OFFER");event.setCreatedAt(atDispatch);event.setExpiresAt(offer.getExpiresAt());em.persist(event);
+            em.flush();em.clear();
+            var reloaded=em.find(BookingOffer.class,offer.getOfferId());
+            assertThat(atDispatch).isNotNull();
+            assertThat(OfferTiming.offeredAt(reloaded,null)).isEqualTo(atDispatch);
+            assertThat(em.find(BookingDispatchEvent.class,event.getEventId()).getCreatedAt()).isEqualTo(atDispatch);
+            assertThat(reloaded.getExpiresAt()).isCloseTo(offer.getExpiresAt(),within(1,java.time.temporal.ChronoUnit.MICROS));
+            em.getTransaction().rollback();
+        }
+    }
     @Test void migrationCanBeAppliedTwiceAndEnforcesIdempotencyAndCallbackUniqueness() throws Exception {
         try(var connection=DriverManager.getConnection("jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL")){
             var migration=new FileSystemResource("docs/BOOKING_REQUESTS_SCHEMA.sql");

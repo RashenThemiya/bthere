@@ -83,6 +83,12 @@ public class NotificationService {
      */
     @Transactional
     public void record(BookingDispatchEvent event, Long customerUserId, Long jobId) {
+        record(event, customerUserId, jobId, null);
+    }
+
+    /** context: server-built ids and times only (see OfferTiming.context), exposed as NotificationView.data. */
+    @Transactional
+    public void record(BookingDispatchEvent event, Long customerUserId, Long jobId, Map<String, String> context) {
         if (event.getUserId() == null || event.getEventId() == null) return;
         String audience = event.getUserId().equals(customerUserId) ? CUSTOMER : PROVIDER;
         String[] text = (CUSTOMER.equals(audience) ? CUSTOMER_TEXT : PROVIDER_TEXT).get(event.getEventType());
@@ -100,6 +106,10 @@ public class NotificationService {
         n.setOfferId(event.getOfferId());
         n.setReferenceType("BOOKING_REQUEST");
         n.setReferenceId(event.getRequestId());
+        if (context != null && !context.isEmpty()) {
+            try { n.setContextJson(CONTEXT_MAPPER.writeValueAsString(context)); }
+            catch (Exception e) { throw new IllegalStateException("Invalid notification context", e); }
+        }
         notifications.save(n);
         events.publishEvent(new NotificationEvents.Created(n.getUserId(), audience, view(n)));
     }

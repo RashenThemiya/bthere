@@ -1,6 +1,6 @@
 # BThere Provider app: backend integration guide (staging)
 
-App: `com.bthere.provider` · API base: `https://staging-api.bthere.site/api/v1` · Checked: 26 December 2026, read-only.
+App: `com.bthere.provider` · API base: `https://staging-api.bthere.site/api/v1` · Checked: 26 December 2026, read-only. Staging commit `d12dd0e`.
 
 This guide is an index. It confirms what is deployed and points to the existing contract documents for exact
 fields and examples. Where this guide and an older document disagree on *deployment status*, this guide wins:
@@ -11,7 +11,7 @@ several older status lines still say "not deployed", but that code is in the com
 | Area | Staging | Tested with a real Provider account on staging? |
 |---|---|---|
 | Phone OTP registration, password setup, login, recovery, refresh | Deployed | Not on staging (live-tested earlier on jobhub) |
-| Same phone for Customer **and** Provider | **Not deployed** (fix ready locally, awaiting approval) | No |
+| Same phone for Customer **and** Provider | Deployed 26 Dec 2026 (`d12dd0e`) | No |
 | Device registration, heartbeat, unregister | Deployed | Not on staging |
 | FCM push (project `bthere-40ee5`) | Deployed, credentials configured | **No real-device delivery confirmed yet** |
 | Booking offers, accept/decline, events feed, booking list | Deployed | Not on staging |
@@ -25,7 +25,7 @@ several older status lines still say "not deployed", but that code is in the com
 "Not on staging" means the route is deployed and covered by backend tests, but nobody has run it end to end on
 staging with a Provider login. Please report anything that differs from the contracts.
 
-Deployed commit on staging: `648cae0`. Health check `GET /actuator/health` returns 200.
+Deployed commit on staging: `d12dd0e`. Health check `GET /actuator/health` returns 200.
 
 ## 1. Environment and authentication
 
@@ -38,8 +38,9 @@ Deployed commit on staging: `648cae0`. Health check `GET /actuator/health` retur
   password setup, `GET/PUT /providers/me/profile` and `POST /uploads/images`).
 - Market: chosen in the Provider profile (`PUT /providers/me/profile` with `marketId`). List: `GET /markets`.
 - OTP request always answers **202** with the same message, whether or not an SMS was sent (this stops people
-  checking which numbers are registered). Known issue: a number already registered as a Customer gets no SMS today.
-  The fix (one account, both roles) is ready but not deployed. Test with new numbers until we confirm.
+  checking which numbers are registered). A number already registered as a Customer now gets the Provider OTP;
+  after verification the SERVICE_PROVIDER role is added to the same account and onboarding starts. The Customer
+  app keeps working during onboarding, and a person is never offered their own booking.
 
 **jobhub vs staging (affects Provider testing):**
 
@@ -81,6 +82,8 @@ Create the channels `booking_updates`, `general_updates` and your own ringing ch
 
 Booking `data` keys: `eventId`, `requestId`, `type`, `serverTime`, and when present `offerId`, `jobId`,
 `expiresAt`, `notificationId`, `title`, `body`. Deduplicate on `eventId` (booking) or `notificationId` (general).
+`BOOKING_OFFER` also carries `offeredAt`, `responseWindowSeconds`, `serviceTypeId`, `optionId`, `marketId`
+(**local only, not deployed**; see [BOOKING_OFFER_TIMING_CONTRACT.md](BOOKING_OFFER_TIMING_CONTRACT.md)).
 
 General `data` keys: `notificationId`, `type`, `category`, `serverTime`, `referenceType`, `referenceId`, plus
 navigation fields when relevant: `assignmentId`, `optionIds`, `documentId`, `revisionId`, `certificateId`,
@@ -106,6 +109,8 @@ Contracts: [BOOKING_REQUESTS_API.md](BOOKING_REQUESTS_API.md), [GROUPED_BOOKING_
 [PROVIDER_REQUESTS_DATE_FILTER_API.md](PROVIDER_REQUESTS_DATE_FILTER_API.md), [UNPAID_BOOKING_WINDOW_API.md](UNPAID_BOOKING_WINDOW_API.md).
 
 - The push carries `offerId`, `requestId` and `expiresAt` (authoritative, UTC). Compare it with `serverTime`, not the phone clock.
+- Countdown timing fields (`offeredAt`, `responseWindowSeconds`, per-item `serverTime`) on REST, FCM and WebSocket:
+  [BOOKING_OFFER_TIMING_CONTRACT.md](BOOKING_OFFER_TIMING_CONTRACT.md) (**local only, not deployed**).
 - **Recovery (use on app start, resume and reconnect):** `GET /providers/me/booking-offers` (optional
   `scheduledDate=YYYY-MM-DD`) lists live offers. An unanswered, unexpired offer stays here, so the Requests tab
   can always show it. Then `GET /providers/me/booking-events?after={lastEventId}` replays missed events; store the
@@ -200,7 +205,7 @@ There is **no separate Provider agreement** published today.
 
 ## Known gaps
 
-1. Same phone for Customer and Provider: fix ready, **not deployed**.
+1. Same phone for Customer and Provider: deployed, not yet tested on staging with a real phone.
 2. No real-device FCM delivery confirmed on staging yet. Please register one test Provider device and tell us; we will check delivery.
 3. No end-to-end Provider run on staging yet (needs a test Provider account, an approved service and a test booking).
 4. Several older docs have stale "not deployed" status lines; this guide is the current status.
