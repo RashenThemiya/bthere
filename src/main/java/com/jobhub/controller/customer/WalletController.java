@@ -116,6 +116,15 @@ public class WalletController {
             @PathVariable Long methodId, @RequestBody com.jobhub.dto.customer.BankAccountApi.Register request) {
         return bankAccounts.update(user.id(),methodId,request);
     }
+    /** Owner-only short-lived signed link to the bank proof on file; 404 BANK_ACCOUNT_PROOF_NOT_FOUND otherwise. */
+    @GetMapping("/payment-methods/bank-accounts/{methodId}/proof")
+    public org.springframework.http.ResponseEntity<com.jobhub.dto.customer.BankAccountApi.Proof> bankAccountProof(
+            @AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long methodId) {
+        return org.springframework.http.ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .header("Referrer-Policy", "no-referrer")
+                .body(bankAccounts.ownerProof(user.id(), methodId));
+    }
     @GetMapping("/payment-methods/{methodId}")
     public com.jobhub.dto.customer.GatewayApi.Method method(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long methodId) {
         return gateway.method(user.id(),methodId);

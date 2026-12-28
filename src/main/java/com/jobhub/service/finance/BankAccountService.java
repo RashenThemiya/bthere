@@ -169,7 +169,11 @@ public class BankAccountService {
         String holder = holderName(input.accountHolderName(), errors);
         BankBranch branch = bank == null ? null : branch(bank, input.branchId(), errors);
         String accountNumber = manual ? manualAccountNumber(input.accountNumber(), errors) : accountNumber(input.accountNumber(), bank, errors);
-        ProofFile proof = proof(userId, input.proofDocumentKey(), errors);
+        // On edit, an omitted, null or blank proofDocumentKey keeps the proof already on file (checked below, after
+        // ownership). A sent key is validated exactly as on add and replaces it.
+        boolean keepProof = editMethodId != null
+                && (input.proofDocumentKey() == null || input.proofDocumentKey().isBlank());
+        ProofFile proof = keepProof ? null : proof(userId, input.proofDocumentKey(), errors);
         if (!errors.isEmpty()) throw invalid(errors);
 
         lockUser(userId);
@@ -181,6 +185,14 @@ public class BankAccountService {
                 throw new ConflictException(VERIFIED.equals(existing.getStatus())
                         ? "A verified bank account cannot be changed. Remove it and add the new account"
                         : "This bank account was rejected; add it again", "BANK_ACCOUNT_NOT_EDITABLE");
+            if (keepProof) {
+                BankAccountDetail current = details.findById(editMethodId).orElse(null);
+                if (current == null || current.getProofDocumentKey() == null) {
+                    throw invalid(Map.of("proofDocumentKey",
+                            "Upload a photo of your passbook's first page or a bank statement (PDF, JPG, PNG or WebP)"));
+                }
+                proof = new ProofFile(current.getProofDocumentKey(), current.getProofContentType());
+            }
         } else if (existing != null && ACTIVE_REGISTRATIONS.contains(existing.getStatus())) {
             throw new ConflictException("You already have a bank account. Remove it before adding another one",
                     "BANK_ACCOUNT_ALREADY_EXISTS");
@@ -230,6 +242,21 @@ public class BankAccountService {
                         : existing == null ? "BANK_ACCOUNT_SUBMITTED" : "BANK_ACCOUNT_RESUBMITTED",
                 "PAYMENT_INSTRUMENT", method.getMethodId(), null, safe(detail, bankKey));
         return methods(List.of(method)).get(0);
+    }
+
+    /**
+     * A short-lived signed link to the owner's own bank proof, without exposing the storage key. 404 when the method is
+     * not this user's bank account or has no proof.
+     */
+    public Proof ownerProof(Long userId, Long methodId) {
+        PaymentInstrument method = methodId == null ? null : instruments.findById(methodId)
+                .filter(m -> userId.equals(m.getUserId()) && PROVIDER.equals(m.getProvider()) && TYPE.equals(m.getType()))
+                .orElse(null);
+        BankAccountDetail detail = method == null ? null : details.findById(methodId).orElse(null);
+        if (detail == null || detail.getProofDocumentKey() == null)
+            throw new ResourceNotFoundException("Bank account proof not found", "BANK_ACCOUNT_PROOF_NOT_FOUND");
+        var link = documents.adminViewUrl(detail.getProofDocumentKey());
+        return new Proof(detail.getProofContentType(), link.url(), link.expiresAt());
     }
 
     /** Methods for BANK_TRANSFER rows, with masked summaries loaded in a fixed number of queries. */

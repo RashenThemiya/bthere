@@ -373,6 +373,55 @@ class BankAccountServiceTest {
     }
 
     @Test
+    void ownerCanPreviewTheirProofButNobodyElseCan() {
+        fakeDuplicateQueries();
+        var first = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(USER)));
+        when(instruments.findById(first.methodId())).thenAnswer(i -> Optional.ofNullable(savedMethods.get(first.methodId())));
+        var proof = service.ownerProof(USER, first.methodId());
+        assertThat(proof.url()).isNotBlank();
+        assertThat(proof.contentType()).isEqualTo("image/jpeg");
+        assertThatThrownBy(() -> service.ownerProof(26L, first.methodId()))
+                .isInstanceOf(ResourceNotFoundException.class).extracting("code").isEqualTo("BANK_ACCOUNT_PROOF_NOT_FOUND");
+        savedDetails.get(first.methodId()).setProofDocumentKey(null);
+        assertThatThrownBy(() -> service.ownerProof(USER, first.methodId()))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void editWithoutAProofKeepsTheStoredProofAndANewKeyReplacesIt() {
+        fakeDuplicateQueries();
+        String original = proof(USER);
+        var first = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", original));
+        when(instruments.findByUserIdAndProviderAndType(USER, "BANK_TRANSFER", "BANK_ACCOUNT"))
+                .thenAnswer(i -> Optional.ofNullable(savedMethods.get(first.methodId())));
+        String storedKey = savedDetails.get(first.methodId()).getProofDocumentKey();
+
+        service.update(USER, first.methodId(), new Register(1L, "Madu Perera", 3L, 40L, "8001239999", null));
+        assertThat(savedDetails.get(first.methodId()).getProofDocumentKey()).isEqualTo(storedKey);
+        service.update(USER, first.methodId(), new Register(1L, "Madu Perera", 3L, 40L, "8001239999", "  "));
+        assertThat(savedDetails.get(first.methodId()).getProofDocumentKey()).isEqualTo(storedKey);
+
+        // A sent key is still validated: someone else's upload is refused and the stored proof is untouched.
+        assertThatThrownBy(() -> service.update(USER, first.methodId(),
+                new Register(1L, "Madu Perera", 3L, 40L, "8001239999", proof(26L))))
+                .isInstanceOf(InvalidFieldsException.class).extracting("errors").asString().contains("proofDocumentKey");
+        assertThat(savedDetails.get(first.methodId()).getProofDocumentKey()).isEqualTo(storedKey);
+
+        // With no stored proof and none sent, the edit is refused on the proof field.
+        savedDetails.get(first.methodId()).setProofDocumentKey(null);
+        assertThatThrownBy(() -> service.update(USER, first.methodId(),
+                new Register(1L, "Madu Perera", 3L, 40L, "8001239999", null)))
+                .isInstanceOf(InvalidFieldsException.class)
+                .satisfies(e -> {
+                    assertThat(((InvalidFieldsException) e).getCode()).isEqualTo("BANK_ACCOUNT_INVALID");
+                    assertThat(((InvalidFieldsException) e).getErrors()).containsKey("proofDocumentKey");
+                });
+        // Adding (not editing) still requires a proof.
+        assertThatThrownBy(() -> service.register(27L, new Register(1L, "Other Person", 3L, 40L, "8001231111", null)))
+                .isInstanceOf(InvalidFieldsException.class);
+    }
+
+    @Test
     void adminSearchFindsEveryRegistrationOfOneNumberAndIsAudited() {
         fakeDuplicateQueries();
         var a = service.register(26L, new Register(1L, "Wrong Person", 3L, 40L, "8001234567", proof(26L)));

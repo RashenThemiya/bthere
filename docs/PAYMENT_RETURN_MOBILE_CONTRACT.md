@@ -103,6 +103,15 @@ certificates for staging), and iOS **Team ID + bundle id**. They are served at
 - **Edit (new):** `PUT /api/v1/me/payment-methods/bank-accounts/{methodId}`, same body as add. Allowed only while
   `PENDING_VERIFICATION`; any field including the account number; same `methodId`. Verified or rejected → 409
   `BANK_ACCOUNT_NOT_EDITABLE`; unknown or another user's id → 404 `PAYMENT_METHOD_NOT_FOUND`.
+- **Proof on edit:** `proofDocumentKey` omitted, `null` or blank → the proof already on file is kept. A new key →
+  validated exactly as on add (own `customers|providers/{userId}/documents/…`, PDF/JPG/PNG/WebP, present in storage)
+  and replaces it. No stored proof and none sent → 400 `BANK_ACCOUNT_INVALID` with `errors.proofDocumentKey`.
+  There is **no** rule forcing a new proof when the bank or account number changes: the admin reviewer compares the
+  proof with the new details and rejects a mismatch. The app may still ask for a new photo when the number changes.
+  Add (`POST`) still always requires `proofDocumentKey`.
+- **Proof preview (owner only):** `GET /api/v1/me/payment-methods/bank-accounts/{methodId}/proof` →
+  `{ "contentType": "image/jpeg", "url": "<short-lived signed link>", "expiresAt": "…" }` (`Cache-Control: no-store`).
+  Not your bank account, or no proof on file → 404 `BANK_ACCOUNT_PROOF_NOT_FOUND`. Fetch a fresh link each time; do not store it.
 - **Same number, another user:** blocked (409 `BANK_ACCOUNT_DUPLICATE`) only once the other user's account is VERIFIED.
   While it is pending both can register; verifying one rejects the others with reason
   "This bank account was verified for another user. Contact support if it belongs to you".
