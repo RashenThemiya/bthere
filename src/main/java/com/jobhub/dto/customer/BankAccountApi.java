@@ -47,7 +47,16 @@ public final class BankAccountApi {
                           String branchName, String accountHolderName, String maskedAccountNumber,
                           String currencyCode, Long marketId, String verificationStatus, String rejectionReason,
                           Instant submittedAt, Instant reviewedAt, boolean proofUploaded, boolean manualEntry,
-                          String swiftCode) {
+                          String swiftCode, String accountNumber) {
+        /** accountNumber: full number, only in the owner's own payment-method reads; null everywhere else. */
+        public Summary(Long bankId, String bankCode, String bankName, Long branchId, String branchCode, String branchName,
+                       String accountHolderName, String maskedAccountNumber, String currencyCode, Long marketId,
+                       String verificationStatus, String rejectionReason, Instant submittedAt, Instant reviewedAt,
+                       boolean proofUploaded, boolean manualEntry, String swiftCode) {
+            this(bankId, bankCode, bankName, branchId, branchCode, branchName, accountHolderName, maskedAccountNumber,
+                    currencyCode, marketId, verificationStatus, rejectionReason, submittedAt, reviewedAt, proofUploaded,
+                    manualEntry, swiftCode, null);
+        }
         public Summary(Long bankId, String bankCode, String bankName, Long branchId, String branchCode, String branchName,
                        String accountHolderName, String maskedAccountNumber, String currencyCode, Long marketId,
                        String verificationStatus, String rejectionReason, Instant submittedAt, Instant reviewedAt,

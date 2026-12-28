@@ -118,7 +118,7 @@ class GatewayServiceTest {
         when(methods.findAllByUserIdAndProvider(25L,"MOCK")).thenReturn(List.of());
         when(methods.findAllByUserIdAndProvider(25L,"BANK_TRANSFER")).thenReturn(List.of(real));
         var summary=new com.jobhub.dto.customer.GatewayApi.Method(9L,"BANK_ACCOUNT","Bank •••• 4567",null,"PENDING_VERIFICATION");
-        when(bankAccounts.methods(List.of(real))).thenReturn(List.of(summary));
+        when(bankAccounts.ownerMethods(25L,List.of(real))).thenReturn(List.of(summary));
         assertThat(service.methods(25L)).containsExactly(summary);
         when(methods.findById(9L)).thenReturn(Optional.of(real));
         assertThat(service.method(25L,9L)).isEqualTo(summary);

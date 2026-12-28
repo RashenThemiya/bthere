@@ -233,9 +233,18 @@ public class BankAccountService {
     }
 
     /** Methods for BANK_TRANSFER rows, with masked summaries loaded in a fixed number of queries. */
-    public List<Method> methods(List<PaymentInstrument> rows) {
+    public List<Method> methods(List<PaymentInstrument> rows) { return methods(rows, null); }
+
+    /**
+     * The owner's own bank accounts with the full account number added (decrypted for this user only). Rows of any
+     * other user keep only the masked number.
+     */
+    public List<Method> ownerMethods(Long ownerId, List<PaymentInstrument> rows) { return methods(rows, ownerId); }
+
+    private List<Method> methods(List<PaymentInstrument> rows, Long ownerId) {
         if (rows.isEmpty()) return List.of();
-        Map<Long, Summary> summaries = summaries(rows);
+        Map<Long, Summary> masked = summaries(rows);
+        Map<Long, Summary> summaries = ownerId == null ? masked : withFullNumbers(ownerId, rows, masked);
         boolean withdrawals = withdrawalsEnabled();
         return rows.stream().map(m -> new Method(m.getMethodId(), m.getType(), m.getDisplayLabel(), null, m.getStatus(),
                 withdrawals && VERIFIED.equals(m.getStatus()), summaries.get(m.getMethodId()))).toList();
@@ -399,6 +408,25 @@ public class BankAccountService {
     }
 
     // ---------- helpers ----------
+
+    private Map<Long, Summary> withFullNumbers(Long ownerId, List<PaymentInstrument> rows, Map<Long, Summary> summaries) {
+        Set<Long> own = rows.stream().filter(m -> ownerId.equals(m.getUserId())).map(PaymentInstrument::getMethodId)
+                .collect(Collectors.toSet());
+        if (own.isEmpty()) return summaries;
+        Map<Long, Summary> out = new HashMap<>(summaries);
+        for (BankAccountDetail d : details.findAllByMethodIdIn(own)) {
+            Summary s = out.get(d.getMethodId());
+            if (s == null || d.getAccountNumberCiphertext() == null) continue;
+            String full;
+            try { full = cipher.decrypt(ownerId, d.getAccountNumberCiphertext()); }
+            catch (RuntimeException e) { continue; }
+            out.put(d.getMethodId(), new Summary(s.bankId(), s.bankCode(), s.bankName(), s.branchId(), s.branchCode(),
+                    s.branchName(), s.accountHolderName(), s.maskedAccountNumber(), s.currencyCode(), s.marketId(),
+                    s.verificationStatus(), s.rejectionReason(), s.submittedAt(), s.reviewedAt(), s.proofUploaded(),
+                    s.manualEntry(), s.swiftCode(), full));
+        }
+        return out;
+    }
 
     private Map<Long, Summary> summaries(List<PaymentInstrument> rows) {
         Map<Long, PaymentInstrument> byId = rows.stream().collect(Collectors.toMap(PaymentInstrument::getMethodId, m -> m, (a, b) -> a));

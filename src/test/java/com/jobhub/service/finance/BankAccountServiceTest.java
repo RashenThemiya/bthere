@@ -384,4 +384,16 @@ class BankAccountServiceTest {
         verify(audit).record(eq(ADMIN), eq("BANK_ACCOUNT_SEARCHED"), any(), isNull(), isNull(), any());
         assertThatThrownBy(() -> service.search(ADMIN, 1L, null, null, null, "8001234567")).isInstanceOf(InvalidFieldsException.class);
     }
+
+    @Test
+    void ownerReadsIncludeTheFullNumberButOtherReadsStayMasked() {
+        var m = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001 234-567", proof(USER)));
+        var row = savedMethods.get(m.methodId());
+        var own = service.ownerMethods(USER, List.of(row)).get(0).bankAccount();
+        assertThat(own.accountNumber()).isEqualTo("8001234567");
+        assertThat(own.maskedAccountNumber()).isEqualTo("•••• 4567");
+        assertThat(service.methods(List.of(row)).get(0).bankAccount().accountNumber()).isNull();
+        assertThat(service.ownerMethods(26L, List.of(row)).get(0).bankAccount().accountNumber()).isNull();
+        assertThat(m.bankAccount().accountNumber()).isNull();
+    }
 }

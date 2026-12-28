@@ -46,12 +46,12 @@ public class GatewayService {
         String provider=gateway.name();
         if(!BankAccountService.PROVIDER.equals(provider))
             instruments.findAllByUserIdAndProvider(userId,provider).forEach(m -> result.add(method(m)));
-        result.addAll(bankAccounts.methods(instruments.findAllByUserIdAndProvider(userId,BankAccountService.PROVIDER)));
+        result.addAll(bankAccounts.ownerMethods(userId,instruments.findAllByUserIdAndProvider(userId,BankAccountService.PROVIDER)));
         return result;
     }
     public Method method(Long userId,Long methodId) {
         var m=owned(userId,methodId);
-        return BankAccountService.PROVIDER.equals(m.getProvider())?bankAccounts.methods(List.of(m)).get(0):method(m);
+        return BankAccountService.PROVIDER.equals(m.getProvider())?bankAccounts.ownerMethods(userId,List.of(m)).get(0):method(m);
     }
     @Transactional
     public Method setup(Long userId,String type) {
