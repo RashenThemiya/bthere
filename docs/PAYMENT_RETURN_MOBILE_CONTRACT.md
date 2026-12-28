@@ -97,3 +97,15 @@ old server version still answer `UNVERIFIED` + `RELOAD_SAVED_CARDS`.
 Send the backend: Android package name(s) and **SHA-256 of the Play App Signing certificate** (plus upload/debug
 certificates for staging), and iOS **Team ID + bundle id**. They are served at
 `https://<link-host>/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association`.
+
+## 7. Bank accounts (customers and providers, one each)
+- Add: `POST /api/v1/me/payment-methods/bank-accounts` (unchanged), starts `PENDING_VERIFICATION`.
+- **Edit (new):** `PUT /api/v1/me/payment-methods/bank-accounts/{methodId}`, same body as add. Allowed only while
+  `PENDING_VERIFICATION`; any field including the account number; same `methodId`. Verified or rejected → 409
+  `BANK_ACCOUNT_NOT_EDITABLE`; unknown or another user's id → 404 `PAYMENT_METHOD_NOT_FOUND`.
+- **Same number, another user:** blocked (409 `BANK_ACCOUNT_DUPLICATE`) only once the other user's account is VERIFIED.
+  While it is pending both can register; verifying one rejects the others with reason
+  "This bank account was verified for another user. Contact support if it belongs to you".
+- Already have one (pending or verified): 409 `BANK_ACCOUNT_ALREADY_EXISTS`.
+- Admin support search: `GET /api/v1/admin/bank-accounts/search?marketId=&bankId=&accountNumber=` (or `swiftCode` /
+  `bankName` for a bank that is not listed); audited.

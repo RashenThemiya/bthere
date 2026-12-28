@@ -309,4 +309,79 @@ class BankAccountServiceTest {
         bank.setBranchRequired(true); bank.setAccountNumberMinLength(6); bank.setAccountNumberMaxLength(20);
         return bank;
     }
+
+    /** Repository stand-in: other users' registrations with this fingerprint in the given statuses. */
+    void fakeDuplicateQueries() {
+        when(details.existsForOtherUser(anyString(), anyLong(), any())).thenAnswer(i -> savedDetails.values().stream()
+                .anyMatch(d -> d.getAccountNumberFingerprint().equals(i.getArgument(0))
+                        && !savedMethods.get(d.getMethodId()).getUserId().equals(i.getArgument(1))
+                        && ((Collection<?>) i.getArgument(2)).contains(savedMethods.get(d.getMethodId()).getStatus())));
+        when(details.findAllByAccountNumberFingerprint(anyString())).thenAnswer(i -> savedDetails.values().stream()
+                .filter(d -> d.getAccountNumberFingerprint().equals(i.getArgument(0))).toList());
+        when(instruments.findAllByMethodIdIn(any())).thenAnswer(i -> ((Collection<Long>) i.getArgument(0)).stream()
+                .map(savedMethods::get).filter(Objects::nonNull).toList());
+    }
+
+    @Test
+    void pendingRegistrationDoesNotLockOutTheRealOwnerAndVerifyingOneRejectsTheOthers() {
+        fakeDuplicateQueries();
+        var wrong = service.register(26L, new Register(1L, "Wrong Person", 3L, 40L, "8001234567", proof(26L)));
+        var owner = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(USER)));
+        assertThat(owner.status()).isEqualTo("PENDING_VERIFICATION");
+
+        service.verify(ADMIN, owner.methodId());
+        assertThat(savedMethods.get(owner.methodId()).getStatus()).isEqualTo("VERIFIED");
+        assertThat(savedMethods.get(wrong.methodId()).getStatus()).isEqualTo("REJECTED");
+        assertThat(savedDetails.get(wrong.methodId()).getRejectionReason()).isEqualTo(BankAccountService.VERIFIED_ELSEWHERE);
+
+        // Once verified, a third user is blocked with the same message as before.
+        assertThatThrownBy(() -> service.register(27L, new Register(1L, "Third Person", 3L, 40L, "8001234567", proof(27L))))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("BANK_ACCOUNT_DUPLICATE");
+    }
+
+    @Test
+    void verifyIsRefusedWhenAnotherUserIsAlreadyVerified() {
+        fakeDuplicateQueries();
+        var first = service.register(26L, new Register(1L, "First Person", 3L, 40L, "8001234567", proof(26L)));
+        var second = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(USER)));
+        savedMethods.get(first.methodId()).setStatus("VERIFIED");
+        assertThatThrownBy(() -> service.verify(ADMIN, second.methodId()))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("BANK_ACCOUNT_DUPLICATE");
+    }
+
+    @Test
+    void pendingAccountCanBeEditedIncludingTheNumberButNotOnceVerified() {
+        fakeDuplicateQueries();
+        var first = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(USER)));
+        when(instruments.findByUserIdAndProviderAndType(USER, "BANK_TRANSFER", "BANK_ACCOUNT"))
+                .thenAnswer(i -> Optional.ofNullable(savedMethods.get(first.methodId())));
+        var edited = service.update(USER, first.methodId(), new Register(1L, "Madu Perera", 3L, 40L, "8001239999", proof(USER)));
+        assertThat(edited.methodId()).isEqualTo(first.methodId());
+        assertThat(edited.status()).isEqualTo("PENDING_VERIFICATION");
+        assertThat(edited.displayLabel()).endsWith("9999");
+        assertThat(savedDetails.get(first.methodId()).getAccountNumberFingerprint()).isEqualTo(cipher.fingerprint("LK", "7056", "8001239999"));
+        verify(audit).record(eq(USER), eq("BANK_ACCOUNT_EDITED"), any(), eq(first.methodId()), any(), any());
+
+        assertThatThrownBy(() -> service.update(USER, 999L, new Register(1L, "Madu Perera", 3L, 40L, "8001239999", proof(USER))))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.update(26L, first.methodId(), new Register(1L, "Madu Perera", 3L, 40L, "8001239999", proof(26L))))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        service.verify(ADMIN, first.methodId());
+        assertThatThrownBy(() -> service.update(USER, first.methodId(), new Register(1L, "Madu Perera", 3L, 40L, "8001230000", proof(USER))))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("BANK_ACCOUNT_NOT_EDITABLE");
+    }
+
+    @Test
+    void adminSearchFindsEveryRegistrationOfOneNumberAndIsAudited() {
+        fakeDuplicateQueries();
+        var a = service.register(26L, new Register(1L, "Wrong Person", 3L, 40L, "8001234567", proof(26L)));
+        var b = service.register(USER, new Register(1L, "Madu Perera", 3L, 40L, "8001234567", proof(USER)));
+        service.register(27L, new Register(1L, "Other Account", 3L, 40L, "8001230000", proof(27L)));
+        var found = service.search(ADMIN, 1L, 3L, null, null, "8001 234-567");
+        assertThat(found).extracting(x -> x.methodId()).containsExactly(a.methodId(), b.methodId());
+        assertThat(found).extracting(x -> x.userId()).containsExactly(26L, USER);
+        verify(audit).record(eq(ADMIN), eq("BANK_ACCOUNT_SEARCHED"), any(), isNull(), isNull(), any());
+        assertThatThrownBy(() -> service.search(ADMIN, 1L, null, null, null, "8001234567")).isInstanceOf(InvalidFieldsException.class);
+    }
 }

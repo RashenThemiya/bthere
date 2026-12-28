@@ -85,6 +85,16 @@ public class AdminBankAccountController {
         return accounts.queue(status, page, size);
     }
 
+    /** Support lookup of one account number across users (by fingerprint, nothing decrypted); audited. */
+    @GetMapping("/bank-accounts/search")
+    public java.util.List<AdminItem> search(@AuthenticationPrincipal AuthenticatedUser user,
+                                            @RequestParam Long marketId, @RequestParam(required = false) Long bankId,
+                                            @RequestParam(required = false) String swiftCode,
+                                            @RequestParam(required = false) String bankName,
+                                            @RequestParam String accountNumber) {
+        return accounts.search(user.id(), marketId, bankId, swiftCode, bankName, accountNumber);
+    }
+
     /** Includes the full account number; every call is audited. */
     @GetMapping("/bank-accounts/{methodId}")
     public AdminDetail detail(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long methodId) {

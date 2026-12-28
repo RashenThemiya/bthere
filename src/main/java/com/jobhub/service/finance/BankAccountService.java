@@ -107,7 +107,20 @@ public class BankAccountService {
     }
 
     @Transactional
-    public Method register(Long userId, Register input) {
+    public Method register(Long userId, Register input) { return save(userId, null, input); }
+
+    /**
+     * Changes a registration that is still waiting for verification (any field, including the account number). It stays
+     * PENDING_VERIFICATION with the same methodId and goes back to the end of the review queue. Verified or rejected
+     * accounts cannot be edited: remove a verified one, or add a rejected one again.
+     */
+    @Transactional
+    public Method update(Long userId, Long methodId, Register input) {
+        if (methodId == null) throw new ResourceNotFoundException("Bank account not found", "PAYMENT_METHOD_NOT_FOUND");
+        return save(userId, methodId, input);
+    }
+
+    private Method save(Long userId, Long editMethodId, Register input) {
         if (input == null) throw invalid(Map.of("accountNumber", "Bank account details are required"));
         Map<String, String> errors = new LinkedHashMap<>();
         Market market = null;
@@ -161,16 +174,24 @@ public class BankAccountService {
 
         lockUser(userId);
         PaymentInstrument existing = instruments.findByUserIdAndProviderAndType(userId, PROVIDER, TYPE).orElse(null);
-        if (existing != null && ACTIVE_REGISTRATIONS.contains(existing.getStatus())) {
+        if (editMethodId != null) {
+            if (existing == null || !editMethodId.equals(existing.getMethodId()))
+                throw new ResourceNotFoundException("Bank account not found", "PAYMENT_METHOD_NOT_FOUND");
+            if (!PENDING.equals(existing.getStatus()))
+                throw new ConflictException(VERIFIED.equals(existing.getStatus())
+                        ? "A verified bank account cannot be changed. Remove it and add the new account"
+                        : "This bank account was rejected; add it again", "BANK_ACCOUNT_NOT_EDITABLE");
+        } else if (existing != null && ACTIVE_REGISTRATIONS.contains(existing.getStatus())) {
             throw new ConflictException("You already have a bank account. Remove it before adding another one",
                     "BANK_ACCOUNT_ALREADY_EXISTS");
         }
         // A typed bank is identified by its SWIFT bank part, else its normalised name.
-        String bankKey = !manual ? bank.getCode() : manualSwift != null ? "SWIFT:" + manualSwift.substring(0, 6)
-                : "NAME:" + manualBank.toUpperCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+        String bankKey = bankKey(bank, manualSwift, manualBank);
         String fingerprint = cipher.fingerprint(market.getCountryCode(), bankKey, accountNumber);
         String bankLabel = manual ? manualBank : bank.getName();
-        if (details.existsForOtherUser(fingerprint, userId, ACTIVE_REGISTRATIONS)) {
+        // Only a VERIFIED account blocks others: a wrong pending registration must not lock out the real owner.
+        // Both wait for review; verifying one rejects the others (see verify).
+        if (details.existsForOtherUser(fingerprint, userId, Set.of(VERIFIED))) {
             throw new ConflictException("This bank account cannot be added. Contact support if it belongs to you",
                     "BANK_ACCOUNT_DUPLICATE");
         }
@@ -205,7 +226,8 @@ public class BankAccountService {
         detail.setProofDocumentKey(proof.key());
         detail.setProofContentType(proof.contentType());
         details.save(detail);
-        audit.record(userId, existing == null ? "BANK_ACCOUNT_SUBMITTED" : "BANK_ACCOUNT_RESUBMITTED",
+        audit.record(userId, editMethodId != null ? "BANK_ACCOUNT_EDITED"
+                        : existing == null ? "BANK_ACCOUNT_SUBMITTED" : "BANK_ACCOUNT_RESUBMITTED",
                 "PAYMENT_INSTRUMENT", method.getMethodId(), null, safe(detail, bankKey));
         return methods(List.of(method)).get(0);
     }
@@ -293,7 +315,56 @@ public class BankAccountService {
             throw new ConflictException("The same bank account is already verified for another user",
                     "BANK_ACCOUNT_DUPLICATE");
         }
-        return review(adminId, method, detail, VERIFIED, null);
+        AdminItem verified = review(adminId, method, detail, VERIFIED, null);
+        // The account now belongs to this user: other users' pending registrations of the same number are rejected.
+        for (BankAccountDetail other : details.findAllByAccountNumberFingerprint(detail.getAccountNumberFingerprint())) {
+            if (other.getMethodId().equals(methodId)) continue;
+            PaymentInstrument m = instruments.findById(other.getMethodId()).orElse(null);
+            if (m == null || m.getUserId().equals(method.getUserId()) || !PENDING.equals(m.getStatus())) continue;
+            review(adminId, m, other, REJECTED, VERIFIED_ELSEWHERE);
+        }
+        return verified;
+    }
+
+    static final String VERIFIED_ELSEWHERE = "This bank account was verified for another user. Contact support if it belongs to you";
+
+    /**
+     * Support search: registrations of one account number, found through the same fingerprint used for the duplicate
+     * check (nothing is decrypted). Give bankId for a listed bank, otherwise swiftCode or bankName. Audited.
+     */
+    @Transactional
+    public List<AdminItem> search(Long adminId, Long marketId, Long bankId, String swiftCode, String bankName, String accountNumber) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        Market market = marketId == null ? null : markets.findById(marketId).orElse(null);
+        if (market == null) errors.put("marketId", "Select a market");
+        Bank bank = bankId == null ? null : banks.findById(bankId).orElse(null);
+        if (bankId != null && bank == null) errors.put("bankId", "Bank not found");
+        String swift = clean(swiftCode), name = clean(bankName);
+        if (swift != null) swift = swift.replace(" ", "").toUpperCase(Locale.ROOT);
+        if (bankId == null && name == null && (swift == null || !SWIFT.matcher(swift).matches()))
+            errors.put("bankId", "Give bankId, or swiftCode or bankName for a bank that is not listed");
+        String number = bank != null ? accountNumber(accountNumber, bank, errors) : manualAccountNumber(accountNumber, errors);
+        if (!errors.isEmpty()) throw invalid(errors);
+        String fingerprint = cipher.fingerprint(market.getCountryCode(), bankKey(bank, swift, name), number);
+        List<BankAccountDetail> found = details.findAllByAccountNumberFingerprint(fingerprint);
+        Map<Long, PaymentInstrument> byId = instruments.findAllByMethodIdIn(
+                found.stream().map(BankAccountDetail::getMethodId).toList()).stream()
+                .collect(Collectors.toMap(PaymentInstrument::getMethodId, m -> m));
+        Map<Long, Summary> summaries = summaries(found, byId);
+        audit.record(adminId, "BANK_ACCOUNT_SEARCHED", "PAYMENT_INSTRUMENT", null, null,
+                Map.of("matches", found.size(), "last4", number.substring(number.length() - 4)));
+        return found.stream().sorted(Comparator.comparing(BankAccountDetail::getMethodId)).map(d -> {
+            PaymentInstrument m = byId.get(d.getMethodId());
+            return new AdminItem(d.getMethodId(), m == null ? null : m.getUserId(), m == null ? null : m.getStatus(),
+                    summaries.get(d.getMethodId()));
+        }).toList();
+    }
+
+    /** A listed bank by its code; a typed bank by its SWIFT bank part, else its normalised name. */
+    static String bankKey(Bank bank, String swift, String name) {
+        if (bank != null) return bank.getCode();
+        return swift != null ? "SWIFT:" + swift.substring(0, 6)
+                : "NAME:" + name.toUpperCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
     }
 
     @Transactional

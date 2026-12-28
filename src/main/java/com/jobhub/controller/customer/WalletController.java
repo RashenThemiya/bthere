@@ -110,6 +110,12 @@ public class WalletController {
             @RequestBody com.jobhub.dto.customer.BankAccountApi.Register request) {
         return bankAccounts.register(user.id(),request);
     }
+    /** Changes the bank account while it is still PENDING_VERIFICATION (same methodId); 409 BANK_ACCOUNT_NOT_EDITABLE otherwise. */
+    @PutMapping("/payment-methods/bank-accounts/{methodId}")
+    public com.jobhub.dto.customer.GatewayApi.Method updateBankAccount(@AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable Long methodId, @RequestBody com.jobhub.dto.customer.BankAccountApi.Register request) {
+        return bankAccounts.update(user.id(),methodId,request);
+    }
     @GetMapping("/payment-methods/{methodId}")
     public com.jobhub.dto.customer.GatewayApi.Method method(@AuthenticationPrincipal AuthenticatedUser user,@PathVariable Long methodId) {
         return gateway.method(user.id(),methodId);
