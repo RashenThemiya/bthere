@@ -13,7 +13,7 @@ public final class LiveTrackingApi {
     private LiveTrackingApi() {}
 
     /** Admin option setting. mode: NONE | EN_ROUTE | FULL_TRIP. */
-    public record Settings(@NotBlank @Pattern(regexp = "NONE|EN_ROUTE|FULL_TRIP") String mode,
+    public record Settings(@NotBlank @Pattern(regexp = "NONE|EN_ROUTE|FULL_TRIP|SERVICE_WINDOW") String mode,
                            @NotNull @Min(0) @Max(1440) Integer autoStartWithinMinutes) {}
 
     public record LocationUpdate(

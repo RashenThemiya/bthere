@@ -35,6 +35,11 @@ import java.util.*;
 @Service @RequiredArgsConstructor
 public class LiveTrackingService {
     public static final String NONE = "NONE", EN_ROUTE = "EN_ROUTE", FULL_TRIP = "FULL_TRIP";
+    /**
+     * Shared automatically from autoStartWithinMinutes before the start time (default 30, when the start code can be
+     * entered) until the booking ends; no Start journey before that.
+     */
+    public static final String SERVICE_WINDOW = "SERVICE_WINDOW";
     static final Set<String> OPEN_JOB_STATUSES = Set.of("CONFIRMED", "IN_PROGRESS");
     static final Set<String> BEFORE_CONFIRMATION = Set.of("PENDING", "AWAITING_PAYMENT");
     static final int UPDATE_INTERVAL_SECONDS = 4, STALE_AFTER_SECONDS = 30, DEFAULT_AUTO_START_MINUTES = 30;
@@ -105,12 +110,14 @@ public class LiveTrackingService {
         if (option == null || NONE.equals(mode(job, option)) || job.getStartDatetime() == null) return;
         Instant now = Instant.now();
         Instant start = job.getStartDatetime().atZone(zone(job)).toInstant();
-        if (start.isAfter(now.plus(Duration.ofMinutes(autoStartMinutes(option))))) return;
+        boolean window = SERVICE_WINDOW.equals(mode(job, option));
+        if (!window && start.isAfter(now.plus(Duration.ofMinutes(autoStartMinutes(option))))) return;
+        Instant opens = window ? later(now, windowOpens(job, option)) : now;
         boolean started = false;
         for (Long providerId : providerIds(job)) {
             if (trackings.findByJobIdAndServiceProviderId(job.getJobId(), providerId).isPresent()) continue;
-            trackings.save(newTracking(job.getJobId(), providerId, "AUTO", now));
-            started = true;
+            trackings.save(newTracking(job.getJobId(), providerId, "AUTO", opens));
+            started = !opens.isAfter(now);
         }
         if (started) customerEvent(job, "PROVIDER_EN_ROUTE");
     }
@@ -132,10 +139,16 @@ public class LiveTrackingService {
         requireOnJob(job, providerId);
         if (NONE.equals(mode(job, option(job.getServiceOptionId()))))
             throw new ConflictException("Live tracking is not enabled for this booking");
-        if (trackings.findByJobIdAndServiceProviderId(jobId, providerId).isPresent()) return providerView(job, providerId);
-        if (!"CONFIRMED".equals(job.getJobStatus()))
+        var option = option(job.getServiceOptionId());
+        boolean window = SERVICE_WINDOW.equals(mode(job, option));
+        var existing = trackings.findByJobIdAndServiceProviderId(jobId, providerId).orElse(null);
+        if (window && Instant.now().isBefore(windowOpens(job, option)))
+            throw new ConflictException("Live tracking opens " + autoStartMinutes(option) + " minutes before the start time",
+                    "TRACKING_NOT_OPEN");
+        if (existing != null) return providerView(job, providerId);
+        if (!"CONFIRMED".equals(job.getJobStatus()) && !(window && "IN_PROGRESS".equals(job.getJobStatus())))
             throw new ConflictException("Start journey is available only for a confirmed booking that has not started");
-        trackings.save(newTracking(jobId, providerId, "MANUAL", Instant.now()));
+        trackings.save(newTracking(jobId, providerId, window ? "AUTO" : "MANUAL", Instant.now()));
         customerEvent(job, "PROVIDER_EN_ROUTE");
         return providerView(job, providerId);
     }
@@ -148,6 +161,8 @@ public class LiveTrackingService {
         var tracking = trackings.findByJobIdAndServiceProviderId(jobId, providerId)
                 .orElseThrow(() -> new ConflictException("Start the journey before marking arrival"));
         if (tracking.getArrivedAt() != null) return providerView(job, providerId);
+        if (tracking.getJourneyStartedAt().isAfter(Instant.now()))
+            throw new ConflictException("Live tracking has not opened yet", "TRACKING_NOT_OPEN");
         if (!"CONFIRMED".equals(job.getJobStatus()))
             throw new ConflictException("Arrival can be marked only before the booking starts");
         tracking.setArrivedAt(Instant.now());
@@ -191,8 +206,9 @@ public class LiveTrackingService {
         boolean confirmed = "CONFIRMED".equals(job.getJobStatus());
         return new ProviderState(job.getJobId(), job.getJobStatus(), mode, status,
                 tracking == null ? null : tracking.getStartMode(),
-                !NONE.equals(mode) && confirmed && tracking == null,
-                confirmed && tracking != null && tracking.getArrivedAt() == null,
+                !NONE.equals(mode) && confirmed && tracking == null
+                        && !(SERVICE_WINDOW.equals(mode) && Instant.now().isBefore(windowOpens(job, option(job.getServiceOptionId())))),
+                confirmed && tracking != null && tracking.getArrivedAt() == null && !tracking.getJourneyStartedAt().isAfter(Instant.now()),
                 sharing(tracking, job, mode), UPDATE_INTERVAL_SECONDS,
                 tracking == null ? null : tracking.getJourneyStartedAt(),
                 tracking == null ? null : tracking.getArrivedAt(), target(job));
@@ -267,6 +283,7 @@ public class LiveTrackingService {
 
     static boolean sharing(JobProviderTracking tracking, Job job, String mode) {
         if (tracking == null || !OPEN_JOB_STATUSES.contains(job.getJobStatus())) return false;
+        if (SERVICE_WINDOW.equals(mode)) return !tracking.getJourneyStartedAt().isAfter(Instant.now());
         if (FULL_TRIP.equals(mode)) return true;
         return EN_ROUTE.equals(mode) && "CONFIRMED".equals(job.getJobStatus()) && tracking.getArrivedAt() == null;
     }
@@ -276,7 +293,10 @@ public class LiveTrackingService {
         String jobStatus = job.getJobStatus();
         if (!OPEN_JOB_STATUSES.contains(jobStatus))
             return jobStatus == null || BEFORE_CONFIRMATION.contains(jobStatus) ? "WAITING_FOR_CONFIRMATION" : "ENDED";
-        if ("IN_PROGRESS".equals(jobStatus)) return FULL_TRIP.equals(mode) && tracking != null ? "IN_TRIP" : "ENDED";
+        if (SERVICE_WINDOW.equals(mode) && tracking != null && tracking.getJourneyStartedAt().isAfter(Instant.now()))
+            return "NOT_STARTED";
+        if ("IN_PROGRESS".equals(jobStatus))
+            return (FULL_TRIP.equals(mode) || SERVICE_WINDOW.equals(mode)) && tracking != null ? "IN_TRIP" : "ENDED";
         if (tracking == null) return "NOT_STARTED";
         return tracking.getArrivedAt() != null ? "ARRIVED" : "EN_ROUTE";
     }
@@ -325,6 +345,13 @@ public class LiveTrackingService {
     private ZoneId zone(Job job) {
         return ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
     }
+
+    /** When a SERVICE_WINDOW booking starts sharing: the start time minus the option's auto-start minutes. */
+    Instant windowOpens(Job job, ServiceOption option) {
+        return job.getStartDatetime().atZone(zone(job)).toInstant().minus(Duration.ofMinutes(autoStartMinutes(option)));
+    }
+
+    private static Instant later(Instant a, Instant b) { return a.isAfter(b) ? a : b; }
 
     private static JobProviderTracking newTracking(Long jobId, Long providerId, String startMode, Instant at) {
         var tracking = new JobProviderTracking();

@@ -127,6 +127,45 @@ class LiveTrackingServiceTest {
         assertThat(customerEvents()).hasSize(1);
     }
 
+    @Test void serviceWindowSharesFromThirtyMinutesBeforeStartUntilTheBookingEnds() {
+        option.setLiveTrackingMode("SERVICE_WINDOW");
+        job.setStartDatetime(LocalDateTime.now(ZoneOffset.UTC).plusHours(3));
+        service.onConfirmed(job);
+        // Row is prepared but opens at start - 30 min; nothing is shared or announced before that.
+        assertThat(saved.get("29:18").getJourneyStartedAt()).isAfter(Instant.now().plusSeconds(2 * 3600));
+        assertThat(customerEvents()).isEmpty();
+        var before = service.providerState(26L, 29L);
+        assertThat(before.sendLocation()).isFalse();
+        assertThat(before.canStartJourney()).isFalse();
+        assertThat(before.canMarkArrived()).isFalse();
+        assertThat(before.status()).isEqualTo("NOT_STARTED");
+        assertThatThrownBy(() -> service.startJourney(26L, 29L)).isInstanceOf(ConflictException.class)
+                .extracting("code").isEqualTo("TRACKING_NOT_OPEN");
+        assertThatThrownBy(() -> service.updateLocation(26L, point("6.9", "79.85"))).isInstanceOf(ConflictException.class);
+        assertThat(service.customerTracking(27L, 29L).providers().get(0).location()).isNull();
+
+        // Window open: shared while CONFIRMED and through the service (IN_PROGRESS).
+        saved.get("29:18").setJourneyStartedAt(Instant.now().minusSeconds(60));
+        assertThat(service.providerState(26L, 29L).sendLocation()).isTrue();
+        service.updateLocation(26L, point("6.9", "79.85"));
+        assertThat(service.customerTracking(27L, 29L).providers().get(0).location()).isNotNull();
+        job.setJobStatus("IN_PROGRESS");
+        assertThat(service.providerState(26L, 29L).status()).isEqualTo("IN_TRIP");
+        assertThat(service.customerTracking(27L, 29L).providers().get(0).location()).isNotNull();
+
+        // Booking ended: sharing stops.
+        job.setJobStatus("COMPLETED");
+        assertThat(service.providerState(26L, 29L).sendLocation()).isFalse();
+        assertThat(service.customerTracking(27L, 29L).providers().get(0).location()).isNull();
+    }
+
+    @Test void serviceWindowBookingConfirmedInsideTheWindowOpensAtOnce() {
+        option.setLiveTrackingMode("SERVICE_WINDOW");
+        service.onConfirmed(job); // starts in 5 minutes
+        assertThat(customerEvents()).containsExactly("PROVIDER_EN_ROUTE");
+        assertThat(service.providerState(26L, 29L).sendLocation()).isTrue();
+    }
+
     @Test void startJourneyNeedsAConfirmedBookingWithTrackingEnabled() {
         job.setJobStatus("AWAITING_PAYMENT");
         assertThatThrownBy(() -> service.startJourney(26L, 29L)).isInstanceOf(ConflictException.class);
