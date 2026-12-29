@@ -23,31 +23,30 @@ public class TextLkSmsService {
     private String endpoint;
 
     public void sendOtp(String phoneNumber, String otp, long expirySeconds) {
-        SmsGatewaySettings settings = settingsService.requireEnabledSettings();
         long expiryMinutes = Math.max(1, (expirySeconds + 59) / 60);
         String message = "Your CareHub verification code is " + otp
                 + ". It expires in " + expiryMinutes + " minutes. Do not share this code.";
 
+        send(phoneNumber, message);
+    }
+
+    /** Sends one plain-text SMS through the configured Text.lk gateway. Throws when it is disabled or refuses it. */
+    public void send(String phoneNumber, String message) {
+        SmsGatewaySettings settings = settingsService.requireEnabledSettings();
         TextLkResponse response = restClientBuilder.build()
                 .post()
                 .uri(endpoint)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + settings.getApiToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_JSON)
-                .body(new TextLkRequest(
-                        normalizeRecipient(phoneNumber),
-                        settings.getSenderId(),
-                        "plain",
-                        message
-                ))
+                .body(new TextLkRequest(normalizeRecipient(phoneNumber), settings.getSenderId(), "plain", message))
                 .retrieve()
                 .onStatus(org.springframework.http.HttpStatusCode::isError, (request, reply) -> {
-                    throw new IllegalStateException("SMS gateway could not accept the OTP message");
+                    throw new IllegalStateException("SMS gateway could not accept the message");
                 })
                 .body(TextLkResponse.class);
-
         if (response == null || !"success".equalsIgnoreCase(response.status())) {
-            throw new IllegalStateException("SMS gateway could not accept the OTP message");
+            throw new IllegalStateException("SMS gateway could not accept the message");
         }
     }
 

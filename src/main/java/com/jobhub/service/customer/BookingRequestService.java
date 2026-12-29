@@ -49,6 +49,8 @@ public class BookingRequestService {
     private final LiveTrackingService tracking;
     private final ServiceCustomFieldRepository customFields;
     private final ProviderRotation rotation;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private org.springframework.context.ApplicationEventPublisher publisher;
     /** After the first failed payment attempt the customer gets one fresh retry window; later failures never reset it. */
     /** Time to pay again after the first failed attempt (counted from the failure, capped at service start). */
     @org.springframework.beans.factory.annotation.Value("${booking.payment.retry-window-minutes:30}")
@@ -849,7 +851,10 @@ public class BookingRequestService {
         r.setCodeExpiresAt(job.getExpectedEndDatetime().atZone(zone).toInstant().plus(Duration.ofHours(24)));
         r.setRefundPolicyId(currentRefundPolicyId(job));
         event(r,r.getUserId(),null,"BOOKING_CONFIRMED",null);
-        event(r,providers.findById(job.getAssignedServiceProviderId()).orElseThrow().getUserId(),null,"BOOKING_CONFIRMED",null);
+        Long providerUserId=providers.findById(job.getAssignedServiceProviderId()).orElseThrow().getUserId();
+        event(r,providerUserId,null,"BOOKING_CONFIRMED",null);
+        // SMS to both after commit (BookingConfirmationSms); confirmService runs once per booking, on the CONFIRMED transition.
+        if(publisher!=null)publisher.publishEvent(new BookingConfirmationSms.Confirmed(job.getJobId(),r.getUserId(),providerUserId));
         tracking.onConfirmed(job);
     }
     @Transactional
