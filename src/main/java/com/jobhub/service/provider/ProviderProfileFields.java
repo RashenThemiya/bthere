@@ -15,6 +15,7 @@ import java.util.*;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ProviderProfileFields {
+    public static final String HOSPITAL_DIRECTORY = "HOSPITAL_DIRECTORY";
     private static final com.fasterxml.jackson.databind.ObjectMapper CHOICES_MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
     private final ServiceProviderRepository providers;
     private final ServiceProviderMarketRepository markets;
@@ -27,8 +28,14 @@ public class ProviderProfileFields {
 
     public static void validate(ServiceCustomFieldRequest request, String scope, String type) {
         String source = request.valueSource() == null ? "MANUAL" : request.valueSource();
-        if (!Set.of("MANUAL", "PROVIDER_PROFILE").contains(source)) {
-            throw new IllegalArgumentException("Value source must be MANUAL or PROVIDER_PROFILE");
+        if (!Set.of("MANUAL", "PROVIDER_PROFILE", HOSPITAL_DIRECTORY).contains(source)) {
+            throw new IllegalArgumentException("Value source must be MANUAL, PROVIDER_PROFILE or HOSPITAL_DIRECTORY");
+        }
+        // The app shows the hospital picker (GET /api/v1/hospitals) and stores the chosen hospital's name as text.
+        if (HOSPITAL_DIRECTORY.equals(source)) {
+            if (!"BOOKING_FIELD".equals(scope) || !"TEXT".equals(type) || request.profileField() != null)
+                throw new IllegalArgumentException("HOSPITAL_DIRECTORY is only for a customer booking TEXT field");
+            return;
         }
         if ("MANUAL".equals(source)) {
             if (request.profileField() != null) throw new IllegalArgumentException("Manual fields cannot set profileField");

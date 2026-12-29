@@ -396,7 +396,7 @@ public class BankCatalogService {
     }
 
     /** One CSV line with "quoted, values" and "" escapes. */
-    static List<String> parseCsvLine(String line) {
+    public static List<String> parseCsvLine(String line) {
         List<String> cells = new ArrayList<>();
         StringBuilder cell = new StringBuilder();
         boolean quoted = false;
