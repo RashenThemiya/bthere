@@ -48,6 +48,8 @@ public class BookingPushGateway {
             Map.entry("BOOKING_CANCELLED_BY_CUSTOMER",new String[]{"Booking cancelled by customer","The customer cancelled this booking. Your slot is free again."}));
     /** The offer that rings like an incoming call. */
     static final String RINGING="BOOKING_OFFER";
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    com.jobhub.service.engagement.NoticeText texts;
     /** iOS sound for a ringing offer, bundled in the app (iOS plays the default sound when it is missing). */
     static final String RING_SOUND_IOS="booking_ring.caf";
     private final ObjectMapper mapper;
@@ -105,6 +107,8 @@ public class BookingPushGateway {
         if(event.getJobId()!=null)data.put("jobId",event.getJobId().toString());
         if(event.getExpiresAt()!=null)data.put("expiresAt",event.getExpiresAt().toString());
         String[] visible=VISIBLE.get(event.getEventType());
+        // Rebuilt from ids (never copied from the stored row) so it matches the inbox without echoing stored text.
+        if(visible!=null&&texts!=null&&notice.isPresent())visible=texts.booking(notice.get().getAudience(),event.getEventType(),event.getRequestId(),visible);
         boolean ringing=RINGING.equals(event.getEventType());
         // Text the app shows itself: the ringing screen, and foreground banners for every visible event.
         if(visible!=null){data.put("title",visible[0]);data.put("body",visible[1]);}
@@ -159,6 +163,12 @@ public class BookingPushGateway {
         String[] text;
         try {text=com.jobhub.service.engagement.GeneralNoticeCatalog.text(n.getNotificationType());}
         catch(IllegalArgumentException e) {text=new String[]{"Account update","An update is available. Open the app for details."};}
+        if(texts!=null)try {
+            // Same specific text as the inbox, rebuilt from the reference ids rather than copied from the row.
+            java.util.Map<String,String> ctx=new java.util.HashMap<>();
+            if(n.getContextJson()!=null)mapper.readTree(n.getContextJson()).fields().forEachRemaining(e -> {if(e.getValue().isTextual())ctx.put(e.getKey(),e.getValue().asText());});
+            text=texts.general(n.getNotificationType(),n.getReferenceType(),n.getReferenceId(),null,ctx);
+        } catch(Exception ignored) { /* keep the catalog text */ }
         var data=out.putObject("data");data.put("notificationId",n.getNotificationId().toString());data.put("type",n.getNotificationType());
         data.put("serverTime",now.toString());data.put("category",com.jobhub.service.engagement.GeneralNoticeCatalog.category(n.getNotificationType()));
         if(n.getReferenceType()!=null)data.put("referenceType",n.getReferenceType());

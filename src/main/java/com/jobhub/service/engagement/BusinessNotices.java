@@ -14,16 +14,25 @@ public class BusinessNotices {
     private final GeneralNoticeWriter writer;
     private final EntityManager em;
     private final UserRoleRepository roles;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private NoticeText texts;
+    private String[] text(String type,String ref,Long id,String key,Map<String,String> context) {
+        return texts==null?GeneralNoticeCatalog.text(type):texts.general(type,ref,id,key,context);
+    }
     public void support(Long user,String audience,Long id,String key,String status) {
-        var text=GeneralNoticeCatalog.text("SUPPORT_TICKET_UPDATED");
+        var text=text("SUPPORT_TICKET_UPDATED","SUPPORT_TICKET",id,key,Map.of("status",status==null?"":status));
         writer.write(user,"SERVICE_PROVIDER".equals(audience)?"PROVIDER":"CUSTOMER","SUPPORT_TICKET_UPDATED",text[0],text[1],"SUPPORT_TICKET",id,key,Map.of("ticketId",id.toString(),"status",status));
     }
     public void provider(Long user,String type,String ref,Long id,String key,Map<String,String> context) {
-        var text=GeneralNoticeCatalog.text(type);writer.write(user,"PROVIDER",type,text[0],text[1],ref,id,key,context);
+        var text=text(type,ref,id,key,context);writer.write(user,"PROVIDER",type,text[0],text[1],ref,id,key,context);
     }
     public void account(Long user,String type,String ref,Long id,String key,Map<String,String> context) {
         if(user==null)return;
-        var userRoles=roles.findActiveRoleNamesByUserId(user);var text=GeneralNoticeCatalog.text(type);
+        if("SECURITY_UPDATED".equals(type)&&key!=null&&(context==null||context.isEmpty())) {
+            String scope=key.startsWith("email-change:")?"EMAIL":key.startsWith("phone-change:")?"PHONE":key.startsWith("password-setup:")?"PASSWORD_SETUP":"PASSWORD";
+            context=Map.of("scope",scope); // lets the push rebuild the same text; no contact details
+        }
+        var userRoles=roles.findActiveRoleNamesByUserId(user);var text=text(type,ref,id,key,context);
         for(String role:List.of("SERVICE_PROVIDER","CUSTOMER"))if(userRoles.contains(role))
             writer.write(user,role.equals("SERVICE_PROVIDER")?"PROVIDER":"CUSTOMER",type,text[0],text[1],ref,id,key,context);
     }

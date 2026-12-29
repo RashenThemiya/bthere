@@ -29,6 +29,11 @@ public final class GeneralNoticeCatalog {
         entry("CUSTOMER_DOCUMENT_ACTION_REQUIRED","Document update needed","A document requirement changed. Open the app to update your document."),
         entry("CUSTOMER_DOCUMENT_EXPIRING_SOON","Document expiring soon","A document you submitted expires soon. Open the app to renew it."),
         entry("CUSTOMER_DOCUMENT_EXPIRED","Document expired","A document you submitted has expired. Open the app to renew it."),
+        entry("BOOKING_REMINDER_DAY","Booking tomorrow","You have a booking tomorrow. Open the app for the details."),
+        entry("BOOKING_STARTING_SOON","Booking starts soon","Your booking starts in about an hour. Open the app for the details."),
+        entry("BOOKING_START_WINDOW_OPEN","Booking starts in 30 minutes","Your booking starts soon. Open the app to get ready."),
+        entry("BOOKING_NOT_STARTED_WARNING","Booking not started yet","Your booking has not started. Open the app for what happens next."),
+        entry("BOOKING_ENDING_SOON","Booking ends soon","Your booking ends in about 15 minutes. Open the app for the details."),
         entry("QA_TEST","Notification test","This is an authorized test notification."));
     private static Map.Entry<String,String[]> entry(String k,String t,String b) { return Map.entry(k,new String[]{t,b}); }
     public static String[] text(String type) {
@@ -43,6 +48,7 @@ public final class GeneralNoticeCatalog {
         if(type.startsWith("SECURITY_")||type.startsWith("ACCOUNT_"))return "ACCOUNT";
         if(type.startsWith("SUPPORT_"))return "SUPPORT";
         if(type.startsWith("CHAT_"))return "CHAT";
+        if(type.startsWith("BOOKING_"))return "BOOKING";
         return TEXT.containsKey(type)?"GENERAL":"BOOKING";
     }
 }

@@ -72,6 +72,8 @@ public class NotificationService {
     private final ApplicationEventPublisher events;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private GeneralNoticeWriter generalWriter;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private NoticeText texts;
 
     private static String[] t(String title, String message) {
         return new String[]{title, message};
@@ -93,6 +95,7 @@ public class NotificationService {
         String audience = event.getUserId().equals(customerUserId) ? CUSTOMER : PROVIDER;
         String[] text = (CUSTOMER.equals(audience) ? CUSTOMER_TEXT : PROVIDER_TEXT).get(event.getEventType());
         if (text == null || notifications.existsByEventId(event.getEventId())) return;
+        if (texts != null) text = texts.booking(audience, event.getEventType(), event.getRequestId(), text);
         if(generalWriter!=null&&!generalWriter.claim(event.getUserId(),audience,"BOOKING_EVENT",event.getEventId().toString()))return;
         var n = new Notification();
         n.setUserId(event.getUserId());
@@ -143,7 +146,7 @@ public class NotificationService {
     @Transactional
     public void providerNotice(Long userId,String type,String referenceType,Long referenceId,String operationKey,Map<String,String> context) {
         if(generalWriter!=null && userId!=null) {
-            var text=GeneralNoticeCatalog.text(type);
+            var text=texts==null?GeneralNoticeCatalog.text(type):texts.general(type,referenceType,referenceId,operationKey,context);
             generalWriter.write(userId,PROVIDER,type,text[0],text[1],referenceType,referenceId,operationKey,context);
         }
     }
