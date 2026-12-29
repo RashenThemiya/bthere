@@ -10,11 +10,11 @@ import java.time.LocalDateTime;
 
 /** A hospital customers can pick for a booking (see HospitalService). Admin-managed; never hard-coded. */
 @Entity @Getter @Setter @NoArgsConstructor
-@Table(name = "hospital",
+@Table(name = "hospital_directory",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uk_hospital_market_district_name", columnNames = {"market_id", "district", "name"}),
-                @UniqueConstraint(name = "uk_hospital_market_source", columnNames = {"market_id", "source_ref"})},
-        indexes = @Index(name = "idx_hospital_market_status_district", columnList = "market_id,status,district"))
+                @UniqueConstraint(name = "uk_hospital_dir_market_district_name", columnNames = {"market_id", "district", "name"}),
+                @UniqueConstraint(name = "uk_hospital_dir_market_source", columnNames = {"market_id", "source_ref"})},
+        indexes = @Index(name = "idx_hospital_dir_market_status_district", columnList = "market_id,status,district"))
 public class Hospital extends CreatedEntity {
     public static final String ACTIVE = "ACTIVE", INACTIVE = "INACTIVE", GOVERNMENT = "GOVERNMENT", PRIVATE = "PRIVATE";
 

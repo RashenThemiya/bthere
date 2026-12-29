@@ -116,7 +116,7 @@ class HospitalServiceTest {
     @Test void migrationV024RunsOnMySqlMode() throws Exception {
         try (var db = DriverManager.getConnection("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL")) {
             ScriptUtils.executeSqlScript(db, new FileSystemResource("src/main/resources/db/migration/V024__hospital.sql"));
-            try (var rs = db.createStatement().executeQuery("select count(*) from hospital")) { assertThat(rs.next()).isTrue(); }
+            try (var rs = db.createStatement().executeQuery("select count(*) from hospital_directory")) { assertThat(rs.next()).isTrue(); }
         }
     }
 }
