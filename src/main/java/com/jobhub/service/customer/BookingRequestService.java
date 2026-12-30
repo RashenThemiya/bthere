@@ -788,7 +788,8 @@ public class BookingRequestService {
         boolean unpaid=unpaidWindow(r);
         return new PaymentWindow(id,r.getStatus(),r.getPaymentStatus(),r.getConfirmationExpiresAt(),r.getPaymentDeadlineLimit(),
                 r.getPaymentRetryStartedAt(),
-                !provider && unpaid,provider?unpaid:Set.of("MATCHING","AWAITING_CUSTOMER_CONFIRMATION","UNMATCHED","EXPIRED","CANCELLED").contains(r.getStatus()),
+                !provider && unpaid,PENDING_PAYMENT.contains(r.getStatus())
+                        || (provider?unpaid:Set.of("MATCHING","AWAITING_CUSTOMER_CONFIRMATION","UNMATCHED","EXPIRED","CANCELLED").contains(r.getStatus())),
                 provider && unpaid && r.getPaymentDeadlineLimit()!=null && r.getConfirmationExpiresAt().isBefore(r.getPaymentDeadlineLimit()),
                 r.getOutcomeReason());
     }
@@ -796,9 +797,36 @@ public class BookingRequestService {
     public View providerCancel(Long userId,Long id) {
         var r=providerOwnedRequest(userId,id);
         if("CANCELLED".equals(r.getStatus()))return view(r);
-        if(!unpaidWindow(r))throw new ConflictException("Only an accepted unpaid request can be cancelled; pending or paid payments require reconciliation/refund");
+        if(PENDING_PAYMENT.contains(r.getStatus())) {
+            r=cancelPendingPayment(r,"PROVIDER_CANCELLED");
+            audit.record(userId,"PROVIDER_CANCELLED_PENDING_PAYMENT","BOOKING_REQUEST",id,null,view(r));return view(r);
+        }
+        if(!unpaidWindow(r))throw new ConflictException("Only an accepted unpaid request can be cancelled; paid bookings use the booking cancellation");
         r.setOutcomeReason("PROVIDER_CANCELLED");
         stop(r,"CANCELLED");audit.record(userId,"PROVIDER_CANCELLED_UNPAID_REQUEST","BOOKING_REQUEST",id,null,view(r));return view(r);
+    }
+    private static final Set<String> PENDING_PAYMENT=Set.of("PAYMENT_PENDING","PAYMENT_RECONCILIATION");
+    /**
+     * Cancels a booking whose checkout never completed. Genie is asked for the current outcome first, so a
+     * payment that already succeeded is confirmed instead of cancelled. A success arriving later (PayHere, or
+     * a Genie page still open) lands on a stopped request and goes to refund review in applyNotice.
+     */
+    private BookingRequest cancelPendingPayment(BookingRequest r,String reason) {
+        if(genie!=null && r.getPaymentFundingMode()!=null && r.getPaymentFundingMode().startsWith("GENIE") && r.getCheckoutJson()!=null) {
+            var session=read(r.getCheckoutJson(),Checkout.class);
+            String transactionId=session.fields()==null?null:session.fields().get("transactionId");
+            if(transactionId!=null) genieNotification(transactionId);
+            r=locked(r.getRequestId());
+        }
+        if(notices.existsByRequestIdAndStatusCode(r.getRequestId(),"2") || !PENDING_PAYMENT.contains(r.getStatus())) {
+            if("CANCELLED".equals(r.getStatus())) return r;
+            throw new ConflictException("The payment has already completed; cancel the booking from the booking page instead");
+        }
+        r.setPaymentStatus("CANCELLED");
+        if(r.getJobId()!=null) jobs.lockPaymentJob(r.getJobId()).ifPresent(j -> j.setPaymentStatus("CANCELLED"));
+        r.setOutcomeReason(reason);
+        stop(r,"CANCELLED");
+        return r;
     }
     @Transactional
     public View extendPaymentDeadline(Long userId,Long id,Instant deadline) {
@@ -861,6 +889,7 @@ public class BookingRequestService {
     public View cancel(Long userId,Long id) {
         var r=owned(userId,id);
         if("CANCELLED".equals(r.getStatus())) return view(r);
+        if(PENDING_PAYMENT.contains(r.getStatus())) return view(cancelPendingPayment(r,"CUSTOMER_CANCELLED"));
         if(!Set.of("MATCHING","AWAITING_CUSTOMER_CONFIRMATION","UNMATCHED","EXPIRED").contains(r.getStatus()))
             throw new ConflictException("Payment or confirmed booking requires reconciliation/refund; cancellation is not available here");
         if(r.getOutcomeReason()==null) r.setOutcomeReason("CUSTOMER_CANCELLED");

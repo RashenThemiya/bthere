@@ -635,7 +635,13 @@ class BookingRequestServiceTest {
         paying();service.confirm(5L,1L,contact());
         verify(checkout,times(1)).checkout(any(),any(),any());assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");
         assertThat(job.getJobStatus()).isEqualTo("AWAITING_PAYMENT");assertThat(request.getStartCode()).isNull();
-        assertThatThrownBy(() -> service.cancel(5L,1L)).isInstanceOf(ConflictException.class);
+    }
+    @Test void customerCancelsPendingPaymentAndLateSuccessGoesToRefundReview(){
+        paying();service.cancel(5L,1L);
+        assertThat(request.getStatus()).isEqualTo("CANCELLED");assertThat(request.getPaymentStatus()).isEqualTo("CANCELLED");
+        assertThat(request.getOutcomeReason()).isEqualTo("CUSTOMER_CANCELLED");assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
+        service.notification(notification("2","pay-1"));
+        assertThat(request.getStatus()).isEqualTo("PAYMENT_REVIEW");assertThat(request.getPaymentStatus()).isEqualTo("REFUND_REVIEW");
     }
     @Test void verifiedSuccessConfirmsAndStoresProtectedStartCode(){
         paying();service.notification(notification("2","pay-1"));
@@ -745,9 +751,9 @@ class BookingRequestServiceTest {
         assertThat(service.paymentWindow(5L,1L,false).canPay()).isFalse();assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
         assertThat(service.paymentWindow(9L,1L,true).outcomeReason()).isEqualTo("CONFIRMATION_TIMEOUT");
         request.setStatus("PAYMENT_PENDING");request.setPaymentStatus("PENDING");request.setPaymentStartedAt(Instant.now());
-        assertThatThrownBy(() -> service.providerCancel(9L,1L)).isInstanceOf(ConflictException.class);
         assertThatThrownBy(() -> service.extendPaymentDeadline(9L,1L,Instant.now().plusSeconds(900))).isInstanceOf(ConflictException.class);
-        assertThatThrownBy(() -> service.cancel(5L,1L)).isInstanceOf(ConflictException.class);
+        service.providerCancel(9L,1L);
+        assertThat(request.getStatus()).isEqualTo("CANCELLED");assertThat(request.getOutcomeReason()).isEqualTo("PROVIDER_CANCELLED");
         request.setStatus("CONFIRMED");request.setPaymentStatus("PAID");
         assertThat(service.paymentWindow(9L,1L,true).canCancel()).isFalse();
     }
