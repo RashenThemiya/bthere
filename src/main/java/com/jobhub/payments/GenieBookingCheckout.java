@@ -39,8 +39,8 @@ public class GenieBookingCheckout {
     static final String LIVE_API = "https://api.geniebiz.lk", SANDBOX_API = "https://api.uat.geniebiz.lk";
     /** Matches the booking flow: an unpaid checkout moves to reconciliation after 15 minutes. */
     static final Duration CHECKOUT_LIFETIME = Duration.ofMinutes(15);
-    /** Genie's minimum transaction amount; an add-card page never charges it. */
-    static final long ADD_CARD_CENTS = 100;
+    /** Genie's minimum transaction amount (now LKR 10); an add-card page never charges it. */
+    static final long ADD_CARD_CENTS = 1000; // LKR 10.00
 
     private final PaymentGatewaySettingsRepository settings;
     private final boolean enabled, sandbox;

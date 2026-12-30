@@ -162,12 +162,12 @@ class GenieBookingCheckoutTest {
     @Test void addCardPageStoresCardWithoutBooking() {
         server.expect(requestTo("https://api.uat.geniebiz.lk/public/v2/transactions"))
                 .andExpect(jsonPath("$.addCardToVault").value(true)).andExpect(jsonPath("$.customerId").value("cust-1"))
-                .andExpect(jsonPath("$.amount").value(100)).andExpect(jsonPath("$.localId").value("CARD-1"))
+                .andExpect(jsonPath("$.amount").value(1000)).andExpect(jsonPath("$.localId").value("CARD-1"))
                 .andExpect(jsonPath("$.tokenizationDetails.tokenize").value(true))
                 .andExpect(jsonPath("$.tokenizationDetails.paymentType").value("UNSCHEDULED"))
                 .andExpect(jsonPath("$.tokenizationDetails.customerInitiated").doesNotExist())
                 .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("""
-                        {"id":"tx-9","amount":100,"currency":"LKR","localId":"CARD-1","url":"https://transaction.uat.geniebiz.lk/tx-9"}"""));
+                        {"id":"tx-9","amount":1000,"currency":"LKR","localId":"CARD-1","url":"https://transaction.uat.geniebiz.lk/tx-9"}"""));
         var c = genie(true).addCard("cust-1", "CARD-1");
         assertThat(c.launchMode()).isEqualTo(Checkout.REDIRECT); assertThat(c.actionUrl()).endsWith("tx-9");
         server.verify();
