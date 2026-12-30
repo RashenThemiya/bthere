@@ -237,6 +237,56 @@ public class LiveTrackingService {
         return new LocationAccepted(now, sharedWith, UPDATE_INTERVAL_SECONDS);
     }
 
+    // ---------- routes (authorization only; RouteService calls Google) ----------
+
+    /** Provider route: on the booking, tracking sharing now, and this device owns the location uploads. */
+    @Transactional(readOnly = true)
+    public RouteLeg providerRouteLeg(Long userId, Long jobId, String deviceId, BigDecimal latitude, BigDecimal longitude) {
+        Long providerId = providerId(userId);
+        String device = device(deviceId);
+        var job = jobs.findById(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        requireOnJob(job, providerId);
+        requireSharing(job, providerId);
+        var location = locations.findById(providerId).orElse(null);
+        if (device != null && location != null && location.getDeviceId() != null && !device.equals(location.getDeviceId())
+                && location.getReceivedAt() != null && Instant.now().isBefore(location.getReceivedAt().plus(OWNER_IDLE)))
+            throw new ConflictException("Live location is being shared from another device", "TRACKING_OTHER_DEVICE");
+        return new RouteLeg(jobId, providerId, latitude, longitude, requireTarget(job));
+    }
+
+    /** Customer route: from the provider's latest fresh position (recorded after the journey started) to the target. */
+    @Transactional(readOnly = true)
+    public RouteLeg customerRouteLeg(Long userId, Long jobId, Long requestedProviderId) {
+        var customer = customers.findByUserId(userId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        var job = jobs.findById(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        if (!customer.getCustomerId().equals(job.getCustomerId())) throw new ResourceNotFoundException("Booking not found");
+        List<Long> ids = providerIds(job);
+        Long providerId = requestedProviderId != null ? requestedProviderId
+                : ids.size() == 1 ? ids.get(0) : job.getAssignedServiceProviderId();
+        if (providerId == null) throw new IllegalArgumentException("providerId is required for this booking");
+        if (!ids.contains(providerId)) throw new ResourceNotFoundException("Booking not found");
+        var tracking = requireSharing(job, providerId);
+        var latest = locations.findById(providerId).orElse(null);
+        if (latest == null || latest.getReceivedAt() == null || latest.getReceivedAt().isBefore(tracking.getJourneyStartedAt())
+                || latest.getReceivedAt().isBefore(Instant.now().minusSeconds(STALE_AFTER_SECONDS)))
+            throw new ConflictException("The provider's live location is not available yet", "NO_PROVIDER_LOCATION");
+        return new RouteLeg(jobId, providerId, latest.getLatitude(), latest.getLongitude(), requireTarget(job));
+    }
+
+    private JobProviderTracking requireSharing(Job job, Long providerId) {
+        var tracking = trackings.findByJobIdAndServiceProviderId(job.getJobId(), providerId).orElse(null);
+        if (!sharing(tracking, job, mode(job, option(job.getServiceOptionId()))))
+            throw new ConflictException("Live tracking is not active for this booking", "TRACKING_NOT_ACTIVE");
+        return tracking;
+    }
+
+    private static Target requireTarget(Job job) {
+        Target target = target(job);
+        if (target == null || target.latitude() == null || target.longitude() == null)
+            throw new ConflictException("This booking has no location to route to", "NO_TARGET");
+        return target;
+    }
+
     private ProviderState providerView(Job job, Long providerId) {
         String mode = mode(job, option(job.getServiceOptionId()));
         var tracking = trackings.findByJobIdAndServiceProviderId(job.getJobId(), providerId).orElse(null);

@@ -71,6 +71,7 @@ class JobhubApplicationTests {
     @MockitoBean private com.jobhub.repository.auth.UserCommunicationPreferenceRepository communicationPreferences;
     @MockitoBean private com.jobhub.repository.customer.CustomerDocumentUploadRepository customerDocumentUploads;
     @MockitoBean private com.jobhub.service.customer.CustomerDocumentLifecycle customerDocumentLifecycle;
+    @MockitoBean private com.jobhub.service.customer.RouteService routeService;
     @MockitoBean private com.jobhub.service.provider.ProviderEvidenceRevisionService evidenceRevisionService;
     @MockitoBean private com.jobhub.service.provider.ProviderEvidenceUploadService evidenceUploadService;
     @MockitoBean private com.jobhub.service.provider.ProviderEvidenceRetentionService evidenceRetentionService;

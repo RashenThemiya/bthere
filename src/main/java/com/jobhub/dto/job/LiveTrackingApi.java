@@ -60,4 +60,20 @@ public final class LiveTrackingApi {
                                    int pollIntervalSeconds, int staleAfterSeconds, Target target,
                                    List<ProviderFilterDefinition> providerDisplayFields,
                                    List<TrackedProvider> providers) {}
+
+    /** Provider route request: the phone's current position. The destination always comes from the booking. */
+    public record RouteRequest(@NotNull @DecimalMin("-90") @DecimalMax("90") BigDecimal latitude,
+                               @NotNull @DecimalMin("-180") @DecimalMax("180") BigDecimal longitude) {}
+
+    /** Who is routed where: resolved and authorized by LiveTrackingService before any Routes API call. */
+    public record RouteLeg(Long jobId, Long providerId, BigDecimal originLatitude, BigDecimal originLongitude, Target target) {}
+
+    public record RoutePoint(BigDecimal latitude, BigDecimal longitude) {}
+
+    /**
+     * A Google Routes API result passed straight through (never stored: Google's terms forbid caching route content).
+     * Must be shown on a Google Map with Google attribution. target.label tells which leg this is.
+     */
+    public record Route(String encodedPolyline, long distanceMeters, long durationSeconds,
+                        RoutePoint origin, Target target, Instant computedAt) {}
 }
