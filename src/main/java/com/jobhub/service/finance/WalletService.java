@@ -257,6 +257,35 @@ public class WalletService {
         return true;
     }
 
+    /**
+     * A card payment that succeeded for a booking that was already cancelled, expired or otherwise stopped: the full
+     * amount goes from the gateway's clearing account to the customer's AVAILABLE balance. Key
+     * BOOKING:{jobId}:LATE_PAYMENT:{paymentId}, so repeating a notice does nothing. Never throws for a wallet that
+     * cannot take the money now (inactive user, frozen wallet, money of another environment): it posts nothing and
+     * returns false, leaving the payment for finance review. Called inside the payment-notice transaction, where an
+     * exception would undo the record of the payment itself.
+     */
+    @Transactional
+    public boolean refundLateCardPayment(Long customerUserId, Long jobId, BigDecimal amount, String fundingMode, String paymentId) {
+        if (!FundingModes.card(fundingMode) || paymentId == null) return false;
+        var job = jobs.findById(jobId).orElse(null);
+        if (job == null) return false;
+        String currency = currency(job.getCurrencyCode()); amount = money(amount, currency);
+        String key = "BOOKING:" + jobId + ":LATE_PAYMENT:" + paymentId;
+        if (operations.findByOperationKey(key).isPresent()) return true;
+        if (users.findById(customerUserId).filter(u -> "ACTIVE".equals(u.getStatus())).isEmpty()) return false;
+        lockUsers(List.of(customerUserId));
+        var wallet = lockedWallet(customerUserId, currency);
+        if (!"ACTIVE".equals(wallet.getStatus())
+                || !FundingModes.sameEnvironment(fundingMode, wallet.getFundingMode()) && hasFunds(wallet)) return false;
+        var op = operation(key, "CARD_LATE_PAYMENT_REFUND", customerUserId, job, amount, null, "PROCESSING");
+        op.setFundingMode(fundingMode); op.setPaymentReference(paymentId);
+        post(op, List.of(new Posting(null, FundingModes.clearingAccount(fundingMode), amount.negate()),
+                new Posting(wallet, "AVAILABLE", amount)));
+        audit.record(null, "CARD_LATE_PAYMENT_REFUNDED", "WALLET_OPERATION", op.getOperationId(), null, response(op));
+        return true;
+    }
+
     @Transactional
     public Operation releaseCancelledBooking(Long actorId, Long jobId) {
         requireLegacyBooking(jobId);

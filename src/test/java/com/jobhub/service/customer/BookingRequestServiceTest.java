@@ -676,6 +676,21 @@ class BookingRequestServiceTest {
         service.notification(notification("2","pay-1"));
         assertThat(request.getStatus()).isEqualTo("PAYMENT_REVIEW");assertThat(request.getPaymentStatus()).isEqualTo("REFUND_REVIEW");
     }
+    @Test void lateSuccessAfterAutoCancelIsRefundedToWallet(){
+        paying();request.setPaymentStartedAt(Instant.now().minusSeconds(1000));service.expire(1L);
+        when(wallets.refundLateCardPayment(eq(5L),any(),any(),any(),eq("pay-1"))).thenReturn(true);
+        service.notification(notification("2","pay-1"));
+        assertThat(request.getStatus()).isEqualTo("CANCELLED");assertThat(request.getPaymentStatus()).isEqualTo("REFUNDED");
+        assertThat(job.getPaymentStatus()).isEqualTo("REFUNDED");assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
+        verify(events).save(argThat(e -> "PAYMENT_REFUNDED_TO_WALLET".equals(e.getEventType())));
+    }
+    @Test void successAfterStartTimeIsRefundedAndBookingCancelled(){
+        paying();job.setStartDatetime(java.time.LocalDateTime.now().minusDays(2));
+        when(wallets.refundLateCardPayment(any(),any(),any(),any(),any())).thenReturn(true);
+        service.notification(notification("2","pay-1"));
+        assertThat(request.getStatus()).isEqualTo("CANCELLED");assertThat(request.getPaymentStatus()).isEqualTo("REFUNDED");
+        assertThat(request.getOutcomeReason()).isEqualTo("PAYMENT_NOT_USABLE");
+    }
     @Test void paymentStillPendingBeforeFifteenMinutesIsKept(){
         paying();request.setPaymentStartedAt(Instant.now().minusSeconds(800));service.expire(1L);
         assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");

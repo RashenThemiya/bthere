@@ -45,6 +45,7 @@ public class NotificationService {
             Map.entry("PAYMENT_REVIEW_REQUIRED", t("Payment under review", "We are checking your payment and will update your booking soon.")),
             Map.entry("DUPLICATE_PAYMENT_REVIEW", t("Payment under review", "We detected a possible duplicate payment and are reviewing it.")),
             Map.entry("BOOKING_PAYMENT_REVIEW", t("Payment under review", "Your booking is on hold while we review the payment.")),
+            Map.entry("PAYMENT_REFUNDED_TO_WALLET", t("Payment refunded", "Your payment arrived after the booking had ended, so the full amount was added to your wallet.")),
             Map.entry("BOOKING_PAYMENT_FAILED", t("Booking cancelled", "Your booking was cancelled because the payment was not completed.")),
             Map.entry("BOOKING_CANCELLED", t("Booking cancelled", "Your booking was cancelled. Open the app to see the details and any refund to your wallet.")),
             Map.entry("BOOKING_AUTO_CANCELLED", t("Booking cancelled", "Your provider did not start the service in time. The full amount was refunded to your wallet.")),

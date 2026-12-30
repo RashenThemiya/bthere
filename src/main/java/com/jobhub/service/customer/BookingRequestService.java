@@ -942,6 +942,25 @@ public class BookingRequestService {
         }
         return view(owned(userId,id));
     }
+    private static final Set<String> UNPAID_ACTIVE=Set.of("PAYMENT_PENDING","PAYMENT_RECONCILIATION","AWAITING_CUSTOMER_CONFIRMATION");
+    /**
+     * Genie or PayHere took the money, but the booking can't use it: it was already cancelled or expired, the start
+     * time passed, the order was an older checkout, or the card type isn't accepted. The full amount goes to the
+     * customer's wallet and the booking ends as CANCELLED / REFUNDED. Only when the wallet can't take it does the
+     * payment wait for finance as REFUND_REVIEW, as before.
+     */
+    private void unusablePayment(BookingRequest r,Job job,GatewayNotice n) {
+        r.setGatewayPaymentId(n.paymentId());
+        if(wallets.refundLateCardPayment(r.getUserId(),job.getJobId(),n.amount(),r.getPaymentFundingMode(),n.paymentId())) {
+            r.setPaymentStatus("REFUNDED");job.setPaymentStatus("REFUNDED");
+            if(UNPAID_ACTIVE.contains(r.getStatus())) {
+                if(r.getOutcomeReason()==null) r.setOutcomeReason("PAYMENT_NOT_USABLE");
+                stop(r,"CANCELLED","PAYMENT_REFUNDED_TO_WALLET");
+            } else event(r,r.getUserId(),null,"PAYMENT_REFUNDED_TO_WALLET",null);
+            return;
+        }
+        r.setPaymentStatus("REFUND_REVIEW");job.setPaymentStatus("PAID_REVIEW");stop(r,"PAYMENT_REVIEW");
+    }
     private void applyNotice(GatewayNotice n) {
         if(n.orderId()==null || n.orderId().isBlank() || n.paymentId()==null || n.paymentId().isBlank()
                 || n.amount()==null || n.currency()==null) throw new IllegalArgumentException("Missing payment notification field");
@@ -969,9 +988,7 @@ public class BookingRequestService {
         if(!Objects.equals(r.getPaymentOrderId(),n.orderId())) {
             if("2".equals(status)) {
                 if(Set.of("PAID","SETTLED","CHARGEDBACK").contains(r.getPaymentStatus()))event(r,r.getUserId(),null,"DUPLICATE_PAYMENT_REVIEW",null);
-                else {
-                    r.setPaymentStatus("REFUND_REVIEW");r.setGatewayPaymentId(n.paymentId());job.setPaymentStatus("PAID_REVIEW");stop(r,"PAYMENT_REVIEW");
-                }
+                else unusablePayment(r,job,n);
             }
             if("-3".equals(status))event(r,r.getUserId(),null,"PAYMENT_REVIEW_REQUIRED",null);
             return; // A stale failed order cannot fail a newer checkout.
@@ -992,20 +1009,13 @@ public class BookingRequestService {
                 }
                 return;
             }
-            if(!n.acceptedMethod()) {
-                r.setPaymentStatus("REFUND_REVIEW"); r.setGatewayPaymentId(n.paymentId());
-                job.setPaymentStatus("PAID_REVIEW"); stop(r,"PAYMENT_REVIEW"); return;
-            }
+            if(!n.acceptedMethod()) {unusablePayment(r,job,n);return;}
             if(!Set.of("PAYMENT_PENDING","PAYMENT_RECONCILIATION").contains(r.getStatus())
                     || !"AWAITING_PAYMENT".equals(job.getJobStatus()) || "CHARGEDBACK".equals(r.getPaymentStatus())) {
-                r.setPaymentStatus("REFUND_REVIEW"); r.setGatewayPaymentId(n.paymentId());
-                job.setPaymentStatus("PAID_REVIEW"); stop(r,"PAYMENT_REVIEW"); return;
+                unusablePayment(r,job,n);return;
             }
             var zone=ZoneId.of(markets.findById(job.getMarketId()).orElseThrow().getTimezone());
-            if(!job.getStartDatetime().atZone(zone).toInstant().isAfter(Instant.now())) {
-                r.setPaymentStatus("REFUND_REVIEW"); r.setGatewayPaymentId(n.paymentId());
-                job.setPaymentStatus("PAID_REVIEW"); stop(r,"PAYMENT_REVIEW"); return;
-            }
+            if(!job.getStartDatetime().atZone(zone).toInstant().isAfter(Instant.now())) {unusablePayment(r,job,n);return;}
             r.setGatewayPaymentId(n.paymentId());r.setPaymentStatus("PAID");job.setPaymentStatus("PAID");
             confirmService(r,job);
         } else if(Set.of("-1","-2").contains(status) && Set.of("PAYMENT_PENDING","PAYMENT_RECONCILIATION").contains(r.getStatus())) {
