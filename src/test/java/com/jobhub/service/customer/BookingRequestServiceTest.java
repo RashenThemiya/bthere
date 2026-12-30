@@ -637,7 +637,12 @@ class BookingRequestServiceTest {
         assertThat(job.getJobStatus()).isEqualTo("AWAITING_PAYMENT");assertThat(request.getStartCode()).isNull();
     }
     @Test void customerCancelsPendingPaymentAndLateSuccessGoesToRefundReview(){
-        paying();service.cancel(5L,1L);
+        paying();
+        var window=service.paymentWindow(5L,1L,false);
+        assertThat(window.canCancel()).isTrue();
+        assertThat(window.paymentReviewAt()).isEqualTo(request.getPaymentStartedAt().plus(java.time.Duration.ofMinutes(15)));
+        service.cancel(5L,1L);
+        assertThat(service.get(5L,1L).paymentReviewAt()).isNull();
         assertThat(request.getStatus()).isEqualTo("CANCELLED");assertThat(request.getPaymentStatus()).isEqualTo("CANCELLED");
         assertThat(request.getOutcomeReason()).isEqualTo("CUSTOMER_CANCELLED");assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
         service.notification(notification("2","pay-1"));

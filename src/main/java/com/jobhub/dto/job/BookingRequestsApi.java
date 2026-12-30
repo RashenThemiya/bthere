@@ -50,7 +50,10 @@ public final class BookingRequestsApi {
                        /* extraAmount: what the customer added on retry (included in expectedAmount and providerEarnings). */
                        BigDecimal extraAmount,
                        /* extendsJobId: set when this request extends that booking (see Extend). */
-                       Long extendsJobId) {}
+                       Long extendsJobId,
+                       /* paymentStartedAt: UTC time the last card checkout began; paymentReviewAt: while PAYMENT_PENDING,
+                          when the booking moves to PAYMENT_RECONCILIATION if no outcome arrives (null otherwise). */
+                       Instant paymentStartedAt,Instant paymentReviewAt) {}
 
     /**
      * Extend a booking: hours more, starting at its current end. paymentMethod defaults to the booking's own.
@@ -126,7 +129,7 @@ public final class BookingRequestsApi {
     public record PaymentDeadline(@NotNull Instant confirmationExpiresAt) {}
     public record PaymentWindow(Long requestId,String status,String paymentStatus,Instant confirmationExpiresAt,
                                 Instant paymentDeadlineLimit,Instant paymentRetryStartedAt,boolean canPay,boolean canCancel,boolean canExtend,
-                                String outcomeReason) {}
+                                String outcomeReason,Instant paymentStartedAt,Instant paymentReviewAt) {}
     public record Code(@NotBlank @Pattern(regexp="[0-9]{4}") String code) {}
     public record Codes(String purpose, String code, Instant expiresAt) {}
     public record Transition(boolean successful, String status) {}

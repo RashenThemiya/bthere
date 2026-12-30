@@ -791,7 +791,7 @@ public class BookingRequestService {
                 !provider && unpaid,PENDING_PAYMENT.contains(r.getStatus())
                         || (provider?unpaid:Set.of("MATCHING","AWAITING_CUSTOMER_CONFIRMATION","UNMATCHED","EXPIRED","CANCELLED").contains(r.getStatus())),
                 provider && unpaid && r.getPaymentDeadlineLimit()!=null && r.getConfirmationExpiresAt().isBefore(r.getPaymentDeadlineLimit()),
-                r.getOutcomeReason());
+                r.getOutcomeReason(),r.getPaymentStartedAt(),paymentReviewAt(r));
     }
     @Transactional
     public View providerCancel(Long userId,Long id) {
@@ -1135,7 +1135,7 @@ public class BookingRequestService {
             if(pending.stream().noneMatch(o -> "PENDING".equals(o.getStatus())))
                 dispatch(r,policies.findById(r.getOptionId()).orElseThrow());
         } else if("AWAITING_CUSTOMER_CONFIRMATION".equals(r.getStatus()) && !Instant.now().isBefore(r.getConfirmationExpiresAt())) stop(r,"EXPIRED");
-        else if("PAYMENT_PENDING".equals(r.getStatus()) && Instant.now().isAfter(r.getPaymentStartedAt().plus(Duration.ofMinutes(15)))) {
+        else if("PAYMENT_PENDING".equals(r.getStatus()) && Instant.now().isAfter(r.getPaymentStartedAt().plus(PAYMENT_REVIEW_AFTER))) {
             r.setStatus("PAYMENT_RECONCILIATION");
             event(r,r.getUserId(),null,"PAYMENT_REVIEW_REQUIRED",null);
             if(r.getJobId()!=null) jobs.findById(r.getJobId()).ifPresent(job ->
@@ -1215,7 +1215,13 @@ public class BookingRequestService {
                 r.getSettlementStatus(),r.getSettlementOperationId(),r.getPaymentFundingMode(),requestMethod(r),
                 times.actualStartedAt(),times.actualFinishedAt(),times.completionConfirmedAt(),
                 market.marketId(),market.marketTimezone(),start,end,market.startUtc(),market.endUtc(),
-                auto.autoCancelAt(),auto.autoCancelHold(),auto.cancellation(),r.getExtraAmount(),r.getExtendsJobId());
+                auto.autoCancelAt(),auto.autoCancelHold(),auto.cancellation(),r.getExtraAmount(),r.getExtendsJobId(),
+                r.getPaymentStartedAt(),paymentReviewAt(r));
+    }
+    private static final Duration PAYMENT_REVIEW_AFTER=Duration.ofMinutes(15);
+    private static Instant paymentReviewAt(BookingRequest r) {
+        return "PAYMENT_PENDING".equals(r.getStatus()) && r.getPaymentStartedAt()!=null
+                ? r.getPaymentStartedAt().plus(PAYMENT_REVIEW_AFTER) : null;
     }
     private CreateBookingRequest payloadBooking(BookingRequest r) {
         if(r.getPayloadJson()==null)return null;
