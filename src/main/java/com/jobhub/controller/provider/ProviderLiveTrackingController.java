@@ -20,8 +20,9 @@ public class ProviderLiveTrackingController {
     }
 
     @PostMapping("/bookings/{jobId}/start-journey")
-    public ProviderState startJourney(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long jobId) {
-        return service.startJourney(user.id(), jobId);
+    public ProviderState startJourney(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long jobId,
+                                      @RequestHeader(value = "X-Device-Id", required = false) String deviceId) {
+        return service.startJourney(user.id(), jobId, deviceId);
     }
 
     @PostMapping("/bookings/{jobId}/arrived")
@@ -30,7 +31,8 @@ public class ProviderLiveTrackingController {
     }
 
     @PostMapping("/location")
-    public LocationAccepted location(@AuthenticationPrincipal AuthenticatedUser user, @Valid @RequestBody LocationUpdate input) {
-        return service.updateLocation(user.id(), input);
+    public LocationAccepted location(@AuthenticationPrincipal AuthenticatedUser user, @Valid @RequestBody LocationUpdate input,
+                                     @RequestHeader(value = "X-Device-Id", required = false) String deviceId) {
+        return service.updateLocation(user.id(), input, deviceId);
     }
 }

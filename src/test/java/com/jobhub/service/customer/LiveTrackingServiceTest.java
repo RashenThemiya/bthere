@@ -262,6 +262,19 @@ class LiveTrackingServiceTest {
         assertThatThrownBy(() -> service.updateLocation(26L, old)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test void onlyTheOwningDeviceUploadsUntilIdleOrStartJourney() {
+        service.onConfirmed(job);
+        service.updateLocation(26L, point("6.92", "79.85"), "phone-A");
+        assertThat(stored.getDeviceId()).isEqualTo("phone-A");
+        assertThatThrownBy(() -> service.updateLocation(26L, point("6.93", "79.85"), "phone-B"))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("another device");
+        stored.setReceivedAt(Instant.now().minusSeconds(61));
+        service.updateLocation(26L, point("6.93", "79.85"), "phone-B");
+        assertThat(stored.getDeviceId()).isEqualTo("phone-B");
+        assertThatThrownBy(() -> service.updateLocation(26L, point("6.93", "79.85"), "bad id!"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test void trackingNeedsProviderToCustomerDelivery() {
         option.getDeliveryModes().clear(); option.getDeliveryModes().add("ONLINE");
         assertThatThrownBy(() -> service.updateSettings(3L, new Settings("FULL_TRIP", 30)))

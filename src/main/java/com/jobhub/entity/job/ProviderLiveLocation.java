@@ -19,4 +19,6 @@ public class ProviderLiveLocation {
     private Double accuracyMeters;
     @Column(nullable = false) private Instant recordedAt;
     @Column(nullable = false) private Instant receivedAt;
+    /** App install id that owns uploads; another device may take over after OWNER_IDLE or by starting the journey. */
+    @Column(length = 100) private String deviceId;
 }

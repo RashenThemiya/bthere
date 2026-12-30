@@ -133,7 +133,22 @@ public class LiveTrackingService {
     }
 
     @Transactional
-    public ProviderState startJourney(Long userId, Long jobId) {
+    public ProviderState startJourney(Long userId, Long jobId) { return startJourney(userId, jobId, null); }
+
+    /** Starting the journey on a device makes it the owner of the location uploads (see updateLocation). */
+    @Transactional
+    public ProviderState startJourney(Long userId, Long jobId, String deviceId) {
+        Long providerId = providerId(userId);
+        String device = device(deviceId);
+        if (device != null) {
+            var job = jobs.findById(jobId).orElse(null);
+            if (job != null && providerId.equals(job.getAssignedServiceProviderId()))
+                locations.findById(providerId).ifPresent(l -> { l.setDeviceId(device); locations.save(l); });
+        }
+        return startJourneyChecked(userId, jobId);
+    }
+
+    private ProviderState startJourneyChecked(Long userId, Long jobId) {
         Long providerId = providerId(userId);
         var job = jobs.lockPaymentJob(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
         requireOnJob(job, providerId);
@@ -171,7 +186,26 @@ public class LiveTrackingService {
     }
 
     @Transactional
-    public LocationAccepted updateLocation(Long userId, LocationUpdate input) {
+    public LocationAccepted updateLocation(Long userId, LocationUpdate input) { return updateLocation(userId, input, null); }
+
+    /** A device that stopped uploading this long loses ownership, so a provider can switch phones. */
+    static final Duration OWNER_IDLE = Duration.ofSeconds(60);
+
+    static String device(String deviceId) {
+        if (deviceId == null || deviceId.isBlank()) return null;
+        String d = deviceId.trim();
+        if (d.length() > 100 || !d.matches("[A-Za-z0-9._:-]+")) throw new IllegalArgumentException("X-Device-Id must be 1-100 letters, digits or . _ : -");
+        return d;
+    }
+
+    /**
+     * deviceId (X-Device-Id, optional): the first device to upload owns the stream; another device gets 409
+     * TRACKING_OTHER_DEVICE until the owner is idle for OWNER_IDLE or the other device starts the journey.
+     * Uploads without the header are accepted as before (older app versions).
+     */
+    @Transactional
+    public LocationAccepted updateLocation(Long userId, LocationUpdate input, String deviceId) {
+        String device = device(deviceId);
         Long providerId = providerId(userId);
         Instant now = Instant.now();
         if (input.recordedAt().isAfter(now.plus(MAX_CLOCK_SKEW)) || input.recordedAt().isBefore(now.minus(MAX_POINT_AGE)))
@@ -185,6 +219,9 @@ public class LiveTrackingService {
         var location = locations.findById(providerId).orElseGet(() -> {
             var created = new ProviderLiveLocation(); created.setServiceProviderId(providerId); return created;
         });
+        if (device != null && location.getDeviceId() != null && !device.equals(location.getDeviceId())
+                && location.getReceivedAt() != null && now.isBefore(location.getReceivedAt().plus(OWNER_IDLE)))
+            throw new ConflictException("Live location is being shared from another device", "TRACKING_OTHER_DEVICE");
         if (location.getReceivedAt() != null && now.isBefore(location.getReceivedAt().plus(MIN_UPDATE_GAP)))
             throw new TooManyRequestsException("Location updates are limited to one every 2 seconds", 2);
         // An older buffered point never replaces a newer one.
@@ -193,6 +230,7 @@ public class LiveTrackingService {
             location.setHeadingDegrees(input.headingDegrees()); location.setSpeedKmh(input.speedKmh());
             location.setAccuracyMeters(input.accuracyMeters()); location.setRecordedAt(input.recordedAt());
             location.setReceivedAt(now);
+            if (device != null) location.setDeviceId(device);
             locations.save(location);
         }
         Collections.sort(sharedWith);
