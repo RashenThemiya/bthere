@@ -811,21 +811,29 @@ public class BookingRequestService {
      * payment that already succeeded is confirmed instead of cancelled. A success arriving later (PayHere, or
      * a Genie page still open) lands on a stopped request and goes to refund review in applyNotice.
      */
-    private BookingRequest cancelPendingPayment(BookingRequest r,String reason) {
+    private BookingRequest cancelPendingPayment(BookingRequest r,String reason) {return cancelPendingPayment(r,reason,"BOOKING_CANCELLED",false);}
+    /** automatic: the 15-minute timer; it never throws, and leaves the booking for the next scan when Genie can't be read. */
+    private BookingRequest cancelPendingPayment(BookingRequest r,String reason,String customerEvent,boolean automatic) {
         if(genie!=null && r.getPaymentFundingMode()!=null && r.getPaymentFundingMode().startsWith("GENIE") && r.getCheckoutJson()!=null) {
             var session=read(r.getCheckoutJson(),Checkout.class);
             String transactionId=session.fields()==null?null:session.fields().get("transactionId");
-            if(transactionId!=null) genieNotification(transactionId);
+            if(transactionId!=null) {
+                if(!automatic) genieNotification(transactionId);
+                else try{genieNotification(transactionId);}catch(RuntimeException e){
+                    org.slf4j.LoggerFactory.getLogger(BookingRequestService.class).warn("Booking request {} payment timeout deferred: Genie unavailable ({})",r.getRequestId(),e.getClass().getSimpleName());
+                    return r;
+                }
+            }
             r=locked(r.getRequestId());
         }
         if(notices.existsByRequestIdAndStatusCode(r.getRequestId(),"2") || !PENDING_PAYMENT.contains(r.getStatus())) {
-            if("CANCELLED".equals(r.getStatus())) return r;
+            if(automatic || "CANCELLED".equals(r.getStatus())) return r;
             throw new ConflictException("The payment has already completed; cancel the booking from the booking page instead");
         }
         r.setPaymentStatus("CANCELLED");
         if(r.getJobId()!=null) jobs.lockPaymentJob(r.getJobId()).ifPresent(j -> j.setPaymentStatus("CANCELLED"));
         r.setOutcomeReason(reason);
-        stop(r,"CANCELLED");
+        stop(r,"CANCELLED",customerEvent);
         return r;
     }
     @Transactional
@@ -1135,13 +1143,15 @@ public class BookingRequestService {
             if(pending.stream().noneMatch(o -> "PENDING".equals(o.getStatus())))
                 dispatch(r,policies.findById(r.getOptionId()).orElseThrow());
         } else if("AWAITING_CUSTOMER_CONFIRMATION".equals(r.getStatus()) && !Instant.now().isBefore(r.getConfirmationExpiresAt())) stop(r,"EXPIRED");
-        else if("PAYMENT_PENDING".equals(r.getStatus()) && Instant.now().isAfter(r.getPaymentStartedAt().plus(PAYMENT_REVIEW_AFTER))) {
-            r.setStatus("PAYMENT_RECONCILIATION");
-            event(r,r.getUserId(),null,"PAYMENT_REVIEW_REQUIRED",null);
-            if(r.getJobId()!=null) jobs.findById(r.getJobId()).ifPresent(job ->
+        else if(PENDING_PAYMENT.contains(r.getStatus()) && r.getPaymentStartedAt()!=null
+                && Instant.now().isAfter(r.getPaymentStartedAt().plus(PAYMENT_REVIEW_AFTER))) {
+            // No outcome within 15 minutes: Genie is asked first, then the booking is cancelled and capacity
+            // released. A success arriving later goes to refund review (see applyNotice).
+            var done=cancelPendingPayment(r,"PAYMENT_TIMEOUT","BOOKING_AUTO_CANCELLED",true);
+            if("CANCELLED".equals(done.getStatus()) && "PAYMENT_TIMEOUT".equals(done.getOutcomeReason()) && done.getJobId()!=null)
+                jobs.findById(done.getJobId()).ifPresent(job ->
                     providers.findById(job.getAssignedServiceProviderId()).ifPresent(provider ->
-                            event(r,provider.getUserId(),null,"PAYMENT_REVIEW_REQUIRED",null)));
-            // Keep capacity: a hosted checkout can still produce a late successful payment.
+                            event(done,provider.getUserId(),null,"PROVIDER_BOOKING_AUTO_CANCELLED",null)));
         }
     }
     /** The refund policy in force now for this booking's market and service, or null when none is configured. */

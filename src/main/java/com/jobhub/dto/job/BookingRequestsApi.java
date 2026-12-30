@@ -52,7 +52,8 @@ public final class BookingRequestsApi {
                        /* extendsJobId: set when this request extends that booking (see Extend). */
                        Long extendsJobId,
                        /* paymentStartedAt: UTC time the last card checkout began; paymentReviewAt: while PAYMENT_PENDING,
-                          when the booking moves to PAYMENT_RECONCILIATION if no outcome arrives (null otherwise). */
+                          when the booking is cancelled automatically (outcomeReason PAYMENT_TIMEOUT) if no outcome
+                          arrives (null otherwise). */
                        Instant paymentStartedAt,Instant paymentReviewAt) {}
 
     /**

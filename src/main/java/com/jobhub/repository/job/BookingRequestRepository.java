@@ -49,7 +49,7 @@ public interface BookingRequestRepository extends JpaRepository<BookingRequest, 
         (r.status='MATCHING' and (r.expiresAt <= :now or exists
           (select o.offerId from BookingOffer o where o.requestId=r.requestId and o.status='PENDING' and o.expiresAt <= :now)))
         or (r.status='AWAITING_CUSTOMER_CONFIRMATION' and r.confirmationExpiresAt <= :now)
-        or (r.status='PAYMENT_PENDING' and r.paymentStartedAt <= :paymentThreshold)
+        or (r.status in ('PAYMENT_PENDING','PAYMENT_RECONCILIATION') and r.paymentStartedAt <= :paymentThreshold)
         order by r.requestId asc
         """)
     List<BookingRequest> findDue(@Param("now") java.time.Instant now,

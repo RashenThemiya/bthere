@@ -667,10 +667,18 @@ class BookingRequestServiceTest {
         service.notification(notification("2","pay-1"));service.notification(notification("-2","pay-1"));
         assertThat(request.getStatus()).isEqualTo("CONFIRMED");assertThat(job.getPaymentStatus()).isEqualTo("PAID");
     }
-    @Test void unknownPaymentRetainsCapacityAndLateSuccessCanResolveIt(){
+    @Test void unknownPaymentAutoCancelsAfterFifteenMinutesAndLateSuccessGoesToRefundReview(){
         paying();request.setPaymentStartedAt(Instant.now().minusSeconds(1000));service.expire(1L);
-        assertThat(request.getStatus()).isEqualTo("PAYMENT_RECONCILIATION");assertThat(job.getJobStatus()).isEqualTo("AWAITING_PAYMENT");
-        service.notification(notification("2","pay-1"));assertThat(request.getStatus()).isEqualTo("CONFIRMED");
+        assertThat(request.getStatus()).isEqualTo("CANCELLED");assertThat(request.getOutcomeReason()).isEqualTo("PAYMENT_TIMEOUT");
+        assertThat(request.getPaymentStatus()).isEqualTo("CANCELLED");assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
+        verify(events).save(argThat(e -> "BOOKING_AUTO_CANCELLED".equals(e.getEventType())));
+        verify(events).save(argThat(e -> "PROVIDER_BOOKING_AUTO_CANCELLED".equals(e.getEventType())));
+        service.notification(notification("2","pay-1"));
+        assertThat(request.getStatus()).isEqualTo("PAYMENT_REVIEW");assertThat(request.getPaymentStatus()).isEqualTo("REFUND_REVIEW");
+    }
+    @Test void paymentStillPendingBeforeFifteenMinutesIsKept(){
+        paying();request.setPaymentStartedAt(Instant.now().minusSeconds(800));service.expire(1L);
+        assertThat(request.getStatus()).isEqualTo("PAYMENT_PENDING");
     }
     @Test void successAfterFailedPaymentDoesNotConfirmReleasedCapacity(){
         paying();service.notification(notification("-2","pay-1"));service.cancel(5L,1L);assertThat(job.getJobStatus()).isEqualTo("CANCELLED");
@@ -702,8 +710,8 @@ class BookingRequestServiceTest {
         assertThat(request.getStatus()).isEqualTo("PAYMENT_REVIEW");assertThat(job.getPaymentStatus()).isEqualTo("PAID_REVIEW");
     }
     @Test void verifiedFailureResolvesUnknownPaymentAndPreservesOnlyRemainingDeadline() {
-        paying();var deadline=request.getConfirmationExpiresAt();request.setPaymentStartedAt(Instant.now().minusSeconds(1000));
-        service.expire(1L);assertThat(request.getStatus()).isEqualTo("PAYMENT_RECONCILIATION");
+        // A booking already in reconciliation before the auto-cancel existed.
+        paying();var deadline=request.getConfirmationExpiresAt();request.setStatus("PAYMENT_RECONCILIATION");
         service.notification(notification("-2","known-failure"));
         assertThat(request.getStatus()).isEqualTo("AWAITING_CUSTOMER_CONFIRMATION");
         assertThat(request.getConfirmationExpiresAt()).isAfter(deadline).isAfter(Instant.now().plusSeconds(890));
