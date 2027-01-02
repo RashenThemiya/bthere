@@ -68,7 +68,11 @@ public class RouteService {
     }
 
     public Route providerRoute(Long userId, Long jobId, String deviceId, RouteRequest input) {
-        return route(tracking.providerRouteLeg(userId, jobId, deviceId, input.latitude(), input.longitude()), PROVIDER);
+        var leg = input.isPreview()
+                ? tracking.providerPreviewLeg(userId, jobId, input.latitude(), input.longitude(), input.target())
+                : tracking.providerRouteLeg(userId, jobId, deviceId, input.latitude(), input.longitude(), input.target());
+        // Previews share the provider side's cooldown, per-booking cap and monthly cap.
+        return route(leg, PROVIDER);
     }
 
     public Route customerRoute(Long userId, Long jobId, Long providerId) {

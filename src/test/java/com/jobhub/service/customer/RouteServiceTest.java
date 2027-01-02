@@ -35,7 +35,8 @@ class RouteServiceTest {
         RestClient.Builder builder = RestClient.builder();
         google = MockRestServiceServer.bindTo(builder).build();
         service = new RouteService(tracking, jdbc, builder.build(), "key", URL, 9000, 30, 40, Clock.fixed(now, ZoneOffset.UTC));
-        when(tracking.providerRouteLeg(eq(1L), eq(29L), any(), any(), any())).thenReturn(leg);
+        lenient().when(tracking.providerRouteLeg(eq(1L), eq(29L), any(), any(), any(), any())).thenReturn(leg);
+        lenient().when(tracking.providerPreviewLeg(eq(1L), eq(29L), any(), any(), any())).thenReturn(leg);
         when(jdbc.update(startsWith("UPDATE"), any(Object[].class))).thenReturn(1);
     }
 
@@ -56,6 +57,17 @@ class RouteServiceTest {
         assertThat(route.durationSeconds()).isEqualTo(240);
         assertThat(route.target().label()).isEqualTo("PICKUP");
         google.verify();
+    }
+
+    @Test void previewUsesReadOnlyLegAndSkipsLiveTracking() {
+        google.expect(requestTo(URL)).andRespond(withSuccess("{\"routes\":[{\"distanceMeters\":900,\"duration\":\"120s\","
+                + "\"polyline\":{\"encodedPolyline\":\"p\"}}]}", MediaType.APPLICATION_JSON));
+        Route route = service.providerRoute(1L, 29L, "phone-b",
+                new RouteRequest(leg.originLatitude(), leg.originLongitude(), true, "DESTINATION"));
+        assertThat(route.encodedPolyline()).isEqualTo("p");
+        verify(tracking).providerPreviewLeg(1L, 29L, leg.originLatitude(), leg.originLongitude(), "DESTINATION");
+        verify(tracking, never()).providerRouteLeg(any(), any(), any(), any(), any(), any());
+        verify(tracking, never()).providerRouteLeg(any(), any(), any(), any(), any());
     }
 
     @Test void emptyResultIsNoRoute() {

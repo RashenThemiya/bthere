@@ -236,6 +236,37 @@ class LiveTrackingServiceTest {
         assertThat(state.canMarkArrived()).isFalse();
     }
 
+    @Test void routePreviewWorksOutsideTrackingWithoutTouchingIt() {
+        // No tracking row: the window has not opened (or the mode is NONE); live route would refuse.
+        var origin = new BigDecimal[]{new BigDecimal("6.9"), new BigDecimal("79.8")};
+        assertThatThrownBy(() -> service.providerRouteLeg(26L, 29L, "phone", origin[0], origin[1]))
+                .hasFieldOrPropertyWithValue("code", "TRACKING_NOT_ACTIVE");
+        var leg = service.providerPreviewLeg(26L, 29L, origin[0], origin[1], null);
+        assertThat(leg.target().label()).isEqualTo("PICKUP");
+        assertThat(leg.originLatitude()).isEqualTo(origin[0]);
+        job.setJobStatus("COMPLETED");
+        assertThat(service.providerPreviewLeg(26L, 29L, origin[0], origin[1], "DESTINATION").target().label()).isEqualTo("DESTINATION");
+        assertThatThrownBy(() -> service.providerPreviewLeg(26L, 29L, origin[0], origin[1], "SERVICE_LOCATION"))
+                .hasFieldOrPropertyWithValue("code", "NO_TARGET");
+        verify(trackings, never()).save(any());
+        verify(locations, never()).save(any());
+        verifyNoInteractions(locations);
+    }
+
+    @Test void routePreviewNeedsAConfirmedBookingOfThisProvider() {
+        var lat = new BigDecimal("6.9"); var lng = new BigDecimal("79.8");
+        job.setJobStatus("AWAITING_PAYMENT");
+        assertThatThrownBy(() -> service.providerPreviewLeg(26L, 29L, lat, lng, null))
+                .hasFieldOrPropertyWithValue("code", "BOOKING_NOT_CONFIRMED");
+        job.setJobStatus("CANCELLED"); job.setPaymentStatus("CANCELLED");
+        assertThatThrownBy(() -> service.providerPreviewLeg(26L, 29L, lat, lng, null))
+                .hasFieldOrPropertyWithValue("code", "BOOKING_NOT_CONFIRMED");
+        job.setPaymentStatus("REFUNDED");
+        assertThat(service.providerPreviewLeg(26L, 29L, lat, lng, null)).isNotNull();
+        job.setAssignedServiceProviderId(99L);
+        assertThatThrownBy(() -> service.providerPreviewLeg(26L, 29L, lat, lng, null)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
     @Test void locationRecordedBeforeThisJourneyIsNeverShown() {
         service.onConfirmed(job);
         stored = new ProviderLiveLocation(); stored.setServiceProviderId(18L);

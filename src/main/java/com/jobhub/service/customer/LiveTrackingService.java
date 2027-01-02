@@ -239,6 +239,38 @@ public class LiveTrackingService {
 
     // ---------- routes (authorization only; RouteService calls Google) ----------
 
+    static final Set<String> PREVIEW_JOB_STATUSES = Set.of("CONFIRMED", "IN_PROGRESS",
+            "AWAITING_COMPLETION_CONFIRMATION", "COMPLETED", "NO_SHOW_REVIEW", "CANCELLED");
+    /** Payment states of a cancelled booking that had been confirmed (paid) before it was cancelled. */
+    static final Set<String> PAID_BEFORE_CANCEL = Set.of("PAID", "SETTLED", "REFUNDED", "PARTIALLY_REFUNDED",
+            "CANCELLATION_SETTLED", "RESERVED");
+
+    /**
+     * Read-only route preview for the provider's own confirmed booking, at any time: before the tracking window,
+     * during it, or after completion or cancellation. Reads nothing from and writes nothing to live tracking, so it
+     * never starts sharing, stores a location or touches device ownership.
+     */
+    @Transactional(readOnly = true)
+    public RouteLeg providerPreviewLeg(Long userId, Long jobId, BigDecimal latitude, BigDecimal longitude, String target) {
+        Long providerId = providerId(userId);
+        var job = jobs.findById(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        requireOnJob(job, providerId);
+        String status = job.getJobStatus();
+        if (!PREVIEW_JOB_STATUSES.contains(status)
+                || "CANCELLED".equals(status) && !PAID_BEFORE_CANCEL.contains(job.getPaymentStatus()))
+            throw new ConflictException("Directions are available once the booking is confirmed", "BOOKING_NOT_CONFIRMED");
+        return new RouteLeg(jobId, providerId, latitude, longitude, requireTarget(job, target));
+    }
+
+    @Transactional(readOnly = true)
+    public RouteLeg providerRouteLeg(Long userId, Long jobId, String deviceId, BigDecimal latitude, BigDecimal longitude,
+                                     String target) {
+        var leg = providerRouteLeg(userId, jobId, deviceId, latitude, longitude);
+        if (target == null) return leg;
+        var job = jobs.findById(jobId).orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
+        return new RouteLeg(leg.jobId(), leg.providerId(), latitude, longitude, requireTarget(job, target));
+    }
+
     /** Provider route: on the booking, tracking sharing now, and this device owns the location uploads. */
     @Transactional(readOnly = true)
     public RouteLeg providerRouteLeg(Long userId, Long jobId, String deviceId, BigDecimal latitude, BigDecimal longitude) {
@@ -284,6 +316,24 @@ public class LiveTrackingService {
         Target target = target(job);
         if (target == null || target.latitude() == null || target.longitude() == null)
             throw new ConflictException("This booking has no location to route to", "NO_TARGET");
+        return target;
+    }
+
+    /** A named point of the booking; null label means the booking's current target. */
+    static Target requireTarget(Job job, String label) {
+        if (label == null) return requireTarget(job);
+        boolean hasDestination = job.getDestinationLatitude() != null && job.getDestinationLongitude() != null;
+        Target target = switch (label) {
+            case "DESTINATION" -> hasDestination
+                    ? new Target("DESTINATION", job.getDestinationLatitude(), job.getDestinationLongitude(), job.getDestinationAddress())
+                    : null;
+            case "PICKUP", "SERVICE_LOCATION" -> job.getLatitude() == null || job.getLongitude() == null
+                    || "PICKUP".equals(label) != hasDestination ? null
+                    : new Target(label, job.getLatitude(), job.getLongitude(),
+                            job.getAddressLine1() == null ? job.getMeetingPointName() : job.getAddressLine1());
+            default -> throw new IllegalArgumentException("Unknown route target: " + label);
+        };
+        if (target == null) throw new ConflictException("This booking has no " + label.toLowerCase().replace('_', ' ') + " to route to", "NO_TARGET");
         return target;
     }
 
